@@ -47,6 +47,7 @@ databases = ["service"]
 sdk = ["service", "keys", "dep:reqwest", "dep:either", "dep:http"]
 default = ["service", "keys", "backend", "databases"]
 ci = ["service", "keys", "backend"]
+debug_auth_ignore = []
 
 [dependencies]
 bitflags.workspace = true
