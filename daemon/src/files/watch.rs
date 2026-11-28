@@ -710,9 +710,7 @@ async fn handle_delete_work_directory(
 async fn process_path(root: &Dir, target: &Dir) -> Result<PathBuf, io::Error> {
     let prefix = canonicalize_absolute(root).await?;
     let path = canonicalize_absolute(target).await?;
-    tracing::info!("Path input {} {}", prefix.display(), path.display());
     let current = path.strip_prefix(prefix).map_err(io::Error::other)?;
-    tracing::info!("Path result {}", current.display());
     Ok(PathBuf::from("/").join(current))
 }
 
