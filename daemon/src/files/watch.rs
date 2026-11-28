@@ -24,7 +24,7 @@ use futures_util::SinkExt as _;
 use indexmap::IndexMap;
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
+use std::os::fd::{AsRawFd as _, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
@@ -80,8 +80,8 @@ async fn handle_websocket(
     let mut initial_data = Vec::with_capacity(2);
 
     let (current_fd, mut current_path) = match root.open_dir(path_relative(&requested_path)).await {
-        Ok(path) => {
-            let current_path = match resolve_current_path(&root, &path).await {
+        Ok(dir) => {
+            let current_path = match process_path(&root, &dir).await {
                 Ok(path) => path,
                 Err(err) => {
                     error!(
@@ -96,7 +96,7 @@ async fn handle_websocket(
                 reason: FilesWatchWorkDirectoryChangedReason::Update,
                 path: current_path.to_string_lossy().to_string(),
             });
-            (path, current_path)
+            (dir, current_path)
         }
         Err(err) if err.kind() == ErrorKind::NotFound || err.kind() == ErrorKind::NotADirectory => {
             initial_data.push(FilesWatchResponseEntry::WorkDirectoryChanged {
@@ -290,7 +290,7 @@ async fn handle_notification(
             ..
         } => {
             let reload = if inode_in_path(root, inode, &current_fd.load(), current_ino).await? {
-                if let Ok(path) = resolve_current_path(root, &current_fd.load()).await {
+                if let Ok(path) = process_path(root, &current_fd.load()).await {
                     responses.push(FilesWatchResponseEntry::WorkDirectoryChanged {
                         reason: FilesWatchWorkDirectoryChangedReason::Update,
                         path: path.to_string_lossy().to_string(),
@@ -496,7 +496,7 @@ async fn handle_work_directory_change(
     }
 
     *current_ino = current_fd.load().dir_metadata().await?.ino();
-    *current_path = resolve_current_path(root, &current_fd.load()).await?;
+    *current_path = process_path(root, &current_fd.load()).await?;
 
     let mut responses = vec![FilesWatchResponseEntry::WorkDirectoryChanged {
         path: current_path.to_string_lossy().to_string(),
@@ -505,11 +505,6 @@ async fn handle_work_directory_change(
     responses.extend(handle_reload(&current_fd.load(), current_path, current_list, true).await?);
 
     Ok(responses)
-}
-
-async fn resolve_current_path(root: &Dir, current_fd: &Dir) -> Result<PathBuf, io::Error> {
-    let path = current_fd.canonicalize(".").await?;
-    process_path(root, path.as_ref()).await
 }
 
 async fn resolve_list(
@@ -636,9 +631,10 @@ async fn handle_reload_work_directory(
 ) -> Result<(bool, Vec<FilesWatchResponseEntry>), io::Error> {
     let mut responses = Vec::new();
 
-    let reload = match current_fd.load().canonicalize(".").await {
-        Ok(path) => {
-            if let Ok(current) = process_path(root, path.as_ref()).await {
+    let fd = current_fd.load();
+    let reload = match deleted(&fd).await {
+        Ok(false) => {
+            if let Ok(current) = process_path(root, &fd).await {
                 if !current.eq(current_path) {
                     responses.push(FilesWatchResponseEntry::WorkDirectoryChanged {
                         path: current.to_string_lossy().to_string(),
@@ -657,7 +653,7 @@ async fn handle_reload_work_directory(
                 true
             }
         }
-        Err(err) if err.kind() == ErrorKind::NotFound => {
+        Ok(true) => {
             responses.extend(
                 handle_delete_work_directory(root, current_fd, current_ino, current_path).await?,
             );
@@ -680,9 +676,8 @@ async fn handle_delete_work_directory(
 
     let parent = if let Ok(parent) = current_fd.load().open_parent_dir(ambient_authority()).await {
         let metadata = parent.dir_metadata().await?;
-        let path = parent.canonicalize(".").await?;
 
-        process_path(root, path.as_ref())
+        process_path(root, &parent)
             .await
             .ok()
             .map(|current| (parent, metadata.ino(), current))
@@ -712,12 +707,19 @@ async fn handle_delete_work_directory(
     }
 }
 
-async fn process_path(root: &Dir, path: &Path) -> Result<PathBuf, io::Error> {
-    let prefix = root.canonicalize(".").await?;
+async fn process_path(root: &Dir, target: &Dir) -> Result<PathBuf, io::Error> {
+    let prefix = canonicalize_absolute(root).await?;
+    let path = canonicalize_absolute(target).await?;
+    tracing::info!("Path input {} {}", prefix.display(), path.display());
     let current = path.strip_prefix(prefix).map_err(io::Error::other)?;
-    if current.as_os_str().is_empty() {
-        Ok(PathBuf::from("/"))
-    } else {
-        Ok(PathBuf::from(current))
-    }
+    tracing::info!("Path result {}", current.display());
+    Ok(PathBuf::from("/").join(current))
+}
+
+async fn canonicalize_absolute(dir: &Dir) -> Result<PathBuf, io::Error> {
+    tokio::fs::read_link(format!("/proc/self/fd/{}", dir.as_raw_fd())).await
+}
+
+async fn deleted(dir: &Dir) -> Result<bool, io::Error> {
+    Ok(dir.dir_metadata().await?.nlink() == 0)
 }
