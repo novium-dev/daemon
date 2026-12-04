@@ -87,7 +87,7 @@ async fn storage_path(
                         "found token magic, but id was not found",
                     )
                 })?;
-                if let Some(path_stripped) = path_stripped.get(36..) {
+                if let Some(path_stripped) = path_stripped.get(37..) {
                     path = path_stripped.to_owned();
                 } else {
                     path = String::new();
