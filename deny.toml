@@ -52,4 +52,5 @@ unmaintained = "workspace"
 ignore = [
     "RUSTSEC-2026-0543", # chrono unmaintained
     "RUSTSEC-2026-0555", # chrono-tz unmaintained
+    "RUSTSEC-2026-0627", # cap-async-std discontinued
 ]
