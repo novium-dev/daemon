@@ -29,7 +29,7 @@ impl FetchedServer {
             match &mut *server_data.attach_write.lock().await {
                 None => {}
                 Some(write) => {
-                    let mut content = "\x08".repeat(4096);
+                    let mut content = "\x7f".repeat(4096);
                     content += stop_command;
                     content += "\n";
                     let _ = write.write_all(content.as_bytes()).await;
