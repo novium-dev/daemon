@@ -159,6 +159,7 @@ impl IntoFileEntry for Metadata {
             name: filename,
             path,
             mode: self.mode() | r#type,
+            #[expect(deprecated)]
             relative_path,
             size: self.size(),
             uid: self.uid(),

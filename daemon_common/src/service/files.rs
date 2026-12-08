@@ -291,8 +291,9 @@ pub struct FileEntry {
     pub gid: u32,
     pub mode: u32,
     pub size: u64,
+    #[deprecated = "for removal. Not needed anymore and causes unnecessary file watch updates"]
     pub relative_path: String, // for recursive listing like /plugins/essentials
-    pub path: Option<String>,  // for symlinks
+    pub path: Option<String>, // for symlinks
     pub archive: bool,
 }
 
