@@ -55,7 +55,7 @@ pub async fn write_file<
         },
     )
     .await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
 
     let parent_ino = storage_parent_ino(&storage, &path).await;
 
@@ -136,7 +136,7 @@ pub async fn write_file_by_template<
         },
     )
     .await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
 
     let parent_ino = storage_parent_ino(&storage, &path).await;
 
@@ -212,7 +212,7 @@ pub async fn write_file_by_url<
         },
     )
     .await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
     tokio::task::spawn(write_file_by_url0::<E>(
         daemon.clone(),
         storage,

@@ -35,6 +35,7 @@ pub use rename::rename_file;
 pub use stat::stat_file;
 use std::io;
 use std::io::ErrorKind;
+use std::os::fd::AsRawFd as _;
 use std::path::{Path, PathBuf};
 pub use symlink::symlink_file;
 use tracing::error;
@@ -56,13 +57,21 @@ async fn storage_path_root(
     ))
 }
 
+fn storage_path_base(id: StorageIdentifier, storage: &StorageEntry) -> PathBuf {
+    Path::new(&storage.path).join(id.as_pathbuf())
+}
+
+fn storage_path_fd_unix(fd: &Dir) -> Option<PathBuf> {
+    cfg!(target_os = "linux").then(|| PathBuf::from(format!("/proc/self/fd/{}", fd.as_raw_fd())))
+}
+
 async fn storage_path(
     id: StorageIdentifier,
     storage: &StorageEntry,
     mut path: String,
     tokens: &StorageTokens,
-) -> Result<(Dir, PathBuf, PathBuf), io::Error> {
-    let base = Path::new(&storage.path).join(id.as_pathbuf());
+) -> Result<(Dir, PathBuf), io::Error> {
+    let base = storage_path_base(id, storage);
 
     let dir = if let Some(path_stripped) = path.strip_prefix(STORAGE_TOKEN_MAGIC)
         && let Some(index) = path_stripped.find(';')
@@ -108,7 +117,7 @@ async fn storage_path(
             .inspect_err(|err| error!("Failed to open storage {id:?}: {err:?}"))?
     };
 
-    Ok((dir, base, path_relative(&path)))
+    Ok((dir, path_relative(&path)))
 }
 
 pub trait IntoFileEntry {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::files::storage_path;
+use crate::files::{storage_path, storage_path_base, storage_path_fd_unix};
 use crate::storage::StorageIdentifier;
 use crate::storage::archive::compression::ArchiveCompression;
 use crate::storage::archive::format::ArchiveFormat;
@@ -56,14 +56,17 @@ pub async fn unpack_archive<
         },
     )
     .await?;
-    let (dest_storage, dest_storage_path, dest_path) =
-        storage_path(id, &storage, dest, &tokens).await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (dest_storage, dest_path) = storage_path(id, &storage, dest, &tokens).await?;
+    let (src_storage, src_path) = storage_path(id, &storage, path, &tokens).await?;
+
+    let dest_storage_path = storage_path_fd_unix(&dest_storage).unwrap_or_else(
+        || storage_path_base(id, &storage), /* unsafe macOS workarround */
+    );
 
     let parent_ino = storage_parent_ino(&dest_storage, &dest_path).await;
 
-    let file = storage
-        .open(path)
+    let file = src_storage
+        .open(src_path)
         .await
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound
@@ -206,8 +209,10 @@ pub async fn create_archive<
     // check for path errors, before we create the archive.
     let mut sources_processed = Vec::with_capacity(sources.len());
     for source in sources {
-        let (src_dir, src_storage_path, src_path) =
-            storage_path(id, &storage, source, &tokens).await?;
+        let (src_dir, src_path) = storage_path(id, &storage, source, &tokens).await?;
+        let src_storage_path = storage_path_fd_unix(&src_dir).unwrap_or_else(
+            || storage_path_base(id, &storage), /* unsafe macOS workarround */
+        );
         let is_dir = src_dir.metadata(&src_path).await?.is_dir();
         // Every source keeps its own name inside the archive, otherwise archiving more than one
         // directory would merge their contents together. The storage root has no name, so its
@@ -218,7 +223,7 @@ pub async fn create_archive<
 
     let exclude = Arc::new(exclude);
 
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
     tokio::task::spawn(create_archive0::<E>(
         storage,
         path,

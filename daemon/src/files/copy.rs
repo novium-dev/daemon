@@ -43,8 +43,8 @@ pub async fn copy_file<
         },
     )
     .await?;
-    let (storage_from, _, path_from) = storage_path(id, &storage, from, &tokens).await?;
-    let (storage_to, _, path_to) = storage_path(id, &storage, to, &tokens).await?;
+    let (storage_from, path_from) = storage_path(id, &storage, from, &tokens).await?;
+    let (storage_to, path_to) = storage_path(id, &storage, to, &tokens).await?;
 
     let to_parent_ino = storage_parent_ino(&storage_to, &path_to).await;
 

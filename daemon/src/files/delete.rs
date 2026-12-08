@@ -43,7 +43,7 @@ pub async fn delete_file<
         },
     )
     .await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
 
     let ino = storage.metadata(&path).await.map(|meta| meta.ino());
     let parent_ino = storage_parent_ino(&storage, &path).await;

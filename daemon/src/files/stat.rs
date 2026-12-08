@@ -44,7 +44,7 @@ pub async fn stat_file<
         },
     )
     .await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
     let metadata = storage
         .symlink_metadata(&path)
         .await

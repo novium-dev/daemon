@@ -43,7 +43,7 @@ pub async fn list_files<
         },
     )
     .await?;
-    let (storage, _, path) = storage_path(id, &storage, path, &tokens).await?;
+    let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
     let read_dir = storage
         .read_dir(&path)
         .await
