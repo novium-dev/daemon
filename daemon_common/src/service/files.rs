@@ -63,7 +63,7 @@ pub trait FilesService {
     ) -> Result<FileResponse, _>;
 
     /// Downloads a file (called by the user)
-    #[route(!"/user/files/{server_id}/file", method = GET, query = [ path, limit, timestamp, verify ], no_auth, raw)]
+    #[route(!"/user/files/{server_id}/file", method = GET, query = [ path, limit, actor, timestamp, verify ], no_auth, raw)]
     #[error(auth::{signature_invalid, signature_expired},
         storage::{not_found, mutex_locked, failure <- [io:*]},
         file::{not_found <- [io:NotFound], sandbox_violated <- [io:PermissionDenied], is_directory <- [io:IsADirectory], limit_reached},
@@ -73,6 +73,7 @@ pub trait FilesService {
         server_id: u32,
         path: String,
         limit: Option<u64>,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<FileResponse, _>;
@@ -90,7 +91,7 @@ pub trait FilesService {
     ) -> Result<(), _>;
 
     /// Uploads a file (called by the user)
-    #[route(!"/user/files/{server_id}/file", method = PUT, query = [ path, timestamp, verify ], no_auth)]
+    #[route(!"/user/files/{server_id}/file", method = PUT, query = [ path, actor, timestamp, verify ], no_auth)]
     #[error(auth::{signature_invalid, signature_expired},
         storage::{not_found, mutex_locked, failure <- [io:*], quota_reached <- [io:QuotaExceeded]},
         file::{not_found <- [io:NotFound], sandbox_violated <- [io:PermissionDenied], is_directory <- [io:IsADirectory]},
@@ -99,6 +100,7 @@ pub trait FilesService {
         &self,
         server_id: u32,
         path: String,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
         data: DataStream,
@@ -238,9 +240,15 @@ pub trait FilesServiceUserKeyExtension {
         server_id: u32,
         path: String,
         limit: Option<u64>,
+        actor: Option<i32>,
     ) -> Url;
 
-    fn server_upload_file_user_url_signed(&self, server_id: u32, path: String) -> Url;
+    fn server_upload_file_user_url_signed(
+        &self,
+        server_id: u32,
+        path: String,
+        actor: Option<i32>,
+    ) -> Url;
 
     fn server_watch_files_user_url_signed(&self, server_id: u32, path: Option<String>) -> Url;
 }
@@ -251,6 +259,7 @@ impl<T: FilesServiceURL + UserKeyProvider> FilesServiceUserKeyExtension for T {
         server_id: u32,
         path: String,
         limit: Option<u64>,
+        actor: Option<i32>,
     ) -> Url {
         let timestamp = Utc::now().timestamp_millis();
         let signature = UserSignature::new_server_file_download(
@@ -258,21 +267,28 @@ impl<T: FilesServiceURL + UserKeyProvider> FilesServiceUserKeyExtension for T {
             timestamp,
             self.node_id(),
             server_id,
+            actor,
             &path,
         );
-        self.server_download_file_user_url(server_id, path, limit, timestamp, signature)
+        self.server_download_file_user_url(server_id, path, limit, actor, timestamp, signature)
     }
 
-    fn server_upload_file_user_url_signed(&self, server_id: u32, path: String) -> Url {
+    fn server_upload_file_user_url_signed(
+        &self,
+        server_id: u32,
+        path: String,
+        actor: Option<i32>,
+    ) -> Url {
         let timestamp = Utc::now().timestamp_millis();
         let signature = UserSignature::new_server_file_upload(
             self.key(),
             timestamp,
             self.node_id(),
             server_id,
+            actor,
             &path,
         );
-        self.server_upload_file_user_url(server_id, path, timestamp, signature)
+        self.server_upload_file_user_url(server_id, path, actor, timestamp, signature)
     }
 
     fn server_watch_files_user_url_signed(&self, server_id: u32, path: Option<String>) -> Url {
