@@ -28,6 +28,8 @@ pub struct TerminalSession {
     pub rows: Arc<AtomicU16>,
 }
 
+pub type CommandRecorder = Box<dyn Fn(String) + Send + Sync>;
+
 pub struct TerminalData {
     pub sender: Arc<Sender<ChannelWriteData>>,
     pub attach_write: Arc<Mutex<Option<ServerContainerWrite>>>,
@@ -35,6 +37,71 @@ pub struct TerminalData {
     pub rows: Arc<AtomicU16>,
     pub origin: TerminalSessionOrigin,
     pub write: bool,
+    /// Called with every command line the session submits
+    pub on_command: Option<CommandRecorder>,
+}
+
+const COMMAND_MAX_LENGTH: usize = 1024;
+
+#[derive(Default)]
+enum Escape {
+    #[default]
+    None,
+    Start,
+    Sequence,
+}
+
+/// Reassembles the command lines typed into a terminal from its raw input.
+#[derive(Default)]
+pub struct CommandLine {
+    line: Vec<u8>,
+    escape: Escape,
+}
+
+impl CommandLine {
+    pub fn feed(&mut self, input: &[u8]) -> Vec<String> {
+        let mut commands = Vec::new();
+        for &byte in input {
+            match self.escape {
+                Escape::Start => {
+                    self.escape = if byte == b'[' || byte == b'O' {
+                        Escape::Sequence
+                    } else {
+                        Escape::None
+                    };
+                    continue;
+                }
+                Escape::Sequence => {
+                    if (0x40..=0x7e).contains(&byte) {
+                        self.escape = Escape::None;
+                    }
+                    continue;
+                }
+                Escape::None => {}
+            }
+            match byte {
+                b'\r' | b'\n' => {
+                    let command = String::from_utf8_lossy(&self.line).trim().to_owned();
+                    self.line.clear();
+                    if !command.is_empty() {
+                        commands.push(command);
+                    }
+                }
+                0x7f | 0x08 => {
+                    self.line.pop();
+                }
+                0x03 | 0x15 => self.line.clear(),
+                0x1b => self.escape = Escape::Start,
+                0x00..=0x1f => {}
+                _ => {
+                    if self.line.len() < COMMAND_MAX_LENGTH {
+                        self.line.push(byte);
+                    }
+                }
+            }
+        }
+        commands
+    }
 }
 
 pub async fn new_session<
@@ -52,6 +119,7 @@ pub async fn new_session<
         origin,
         cols,
         write,
+        on_command,
     }: TerminalData,
     docker: Arc<Docker>,
     server_data: Arc<ServerData>,
@@ -84,6 +152,7 @@ pub async fn new_session<
 
     let mut last_sent = Instant::now();
     let mut ping_sent = false;
+    let mut command_line = CommandLine::default();
 
     loop {
         if Instant::now().duration_since(last_sent) > Duration::from_secs(10) && A::send_ping() {
@@ -146,6 +215,11 @@ pub async fn new_session<
                             last_sent = Instant::now();
                             ping_sent = false;
                             if write {
+                                if let Some(on_command) = &on_command {
+                                    for command in command_line.feed(&message) {
+                                        on_command(command);
+                                    }
+                                }
                                 match *attach_write.lock().await {
                                     None => {}
                                     Some(ref mut write) => {
@@ -209,7 +283,7 @@ pub async fn update_size(id: u32, docker: &Docker, server_data: &ServerData) {
 
 #[cfg(test)]
 mod tests {
-    use super::{TerminalData, TerminalSessionOrigin, new_session};
+    use super::{CommandLine, TerminalData, TerminalSessionOrigin, new_session};
     use crate::ServerData;
     use crate::utils::{ChannelAdapter, ChannelError, ChannelWriteData};
     use async_trait::async_trait;
@@ -268,6 +342,7 @@ mod tests {
                 rows: Arc::new(AtomicU16::new(0)),
                 origin: TerminalSessionOrigin::Web,
                 write: false,
+                on_command: None,
             },
             Arc::new(docker),
             Arc::clone(&server_data),
@@ -278,5 +353,14 @@ mod tests {
         assert!(buffer.is_ok(), "stalled client holds the terminal buffer");
         drop(buffer);
         session.abort();
+    }
+
+    #[test]
+    fn command_line_reassembles_typed_commands() {
+        let mut line = CommandLine::default();
+        assert_eq!(line.feed(b"say hel"), Vec::<String>::new());
+        assert_eq!(line.feed(b"lo\r"), vec!["say hello".to_owned()]);
+        assert_eq!(line.feed(b"stopx\x7f\x1b[A\n"), vec!["stop".to_owned()]);
+        assert_eq!(line.feed(b"op\x03\r  \r"), Vec::<String>::new());
     }
 }
