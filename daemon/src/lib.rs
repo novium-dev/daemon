@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+mod activity;
+mod backend;
 pub mod config;
 #[cfg(feature = "databases")]
 mod database;

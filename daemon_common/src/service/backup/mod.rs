@@ -77,13 +77,14 @@ pub trait BackupService {
     ) -> Result<FileResponse, _>;
 
     /// Downloads a backup (called by the user)
-    #[route(!"/user/backup/{server_id}/{backup_storage}/{backup_id}", method = GET, query = [ timestamp, verify ], raw, no_auth)]
+    #[route(!"/user/backup/{server_id}/{backup_storage}/{backup_id}", method = GET, query = [ actor, timestamp, verify ], raw, no_auth)]
     #[error(auth::{signature_invalid, signature_expired}, storage::{not_found, mutex_locked, failure <- [io:*]}, backup_storage::location_not_found, sql::failure <- [sql:*])]
     async fn server_download_backup_user(
         &self,
         server_id: u32,
         backup_storage: String,
         backup_id: i64,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<FileResponse, _>;
@@ -98,11 +99,12 @@ pub trait BackupService {
     ) -> Result<FileResponse, _>;
 
     /// Downloads the contents of a server in realtime (without creating a backup and called by the user)
-    #[route(!"/user/backup/{server_id}/rt", method = GET, query = [ timestamp, verify, compression ], raw, no_auth)]
+    #[route(!"/user/backup/{server_id}/rt", method = GET, query = [ actor, timestamp, verify, compression ], raw, no_auth)]
     #[error(auth::{signature_invalid, signature_expired}, storage::{not_found, mutex_locked, failure <- [io:*]}, compression::unsupported, sql::failure <- [sql:*])]
     async fn server_download_realtime_user(
         &self,
         server_id: u32,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
         compression: String,
@@ -164,9 +166,15 @@ pub trait BackupServiceUserKeyExtension {
         server_id: u32,
         backup_storage: String,
         backup_id: i64,
+        actor: Option<i32>,
     ) -> Url;
 
-    fn server_download_realtime_user_url_signed(&self, server_id: u32, compression: String) -> Url;
+    fn server_download_realtime_user_url_signed(
+        &self,
+        server_id: u32,
+        compression: String,
+        actor: Option<i32>,
+    ) -> Url;
 }
 
 impl<T: BackupServiceURL + UserKeyProvider> BackupServiceUserKeyExtension for T {
@@ -175,6 +183,7 @@ impl<T: BackupServiceURL + UserKeyProvider> BackupServiceUserKeyExtension for T 
         server_id: u32,
         backup_storage: String,
         backup_id: i64,
+        actor: Option<i32>,
     ) -> Url {
         let timestamp = Utc::now().timestamp_millis();
         let signature = UserSignature::new_server_backup_download(
@@ -182,6 +191,7 @@ impl<T: BackupServiceURL + UserKeyProvider> BackupServiceUserKeyExtension for T 
             timestamp,
             self.node_id(),
             server_id,
+            actor,
             &backup_storage,
             backup_id,
         );
@@ -189,21 +199,28 @@ impl<T: BackupServiceURL + UserKeyProvider> BackupServiceUserKeyExtension for T 
             server_id,
             backup_storage,
             backup_id,
+            actor,
             timestamp,
             signature,
         )
     }
 
-    fn server_download_realtime_user_url_signed(&self, server_id: u32, compression: String) -> Url {
+    fn server_download_realtime_user_url_signed(
+        &self,
+        server_id: u32,
+        compression: String,
+        actor: Option<i32>,
+    ) -> Url {
         let timestamp = Utc::now().timestamp_millis();
         let signature = UserSignature::new_server_realtime_download(
             self.key(),
             timestamp,
             self.node_id(),
             server_id,
+            actor,
             &compression,
         );
-        self.server_download_realtime_user_url(server_id, timestamp, signature, compression)
+        self.server_download_realtime_user_url(server_id, actor, timestamp, signature, compression)
     }
 }
 

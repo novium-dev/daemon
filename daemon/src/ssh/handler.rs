@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::ssh::auth::{InvalidationCacheMap, password_auth};
-use crate::ssh::sftp::DaemonSftpSession;
+use crate::ssh::sftp::{DaemonSftpSession, SftpActivity};
 use crate::storage::StorageIdentifier;
 use crate::storage::sync::{StorageError, StorageLockData, storage_read_timeout};
+use crate::terminal::CommandRecorder;
 use crate::{Daemon, DaemonExtra};
 use cap_async_std::ambient_authority;
 use cap_async_std::fs::Dir;
+use core::net::SocketAddr;
 use core::sync::atomic::{AtomicU16, Ordering};
+use daemon_common::activity::{self, ActivityEvent};
 use daemon_common::node::BackendAuthServerPermissions;
 use daemon_common::service::files::task::StorageTask;
 use daemon_common::ssh::{DaemonBackendAuthResponse, DaemonBackendAuthServer};
@@ -31,6 +34,7 @@ pub struct DaemonChannel {
 
 pub struct DaemonSSHHandler<T: DaemonExtra> {
     pub daemon: Daemon<T>,
+    pub peer_addr: Option<SocketAddr>,
     pub channels: HashMap<ChannelId, DaemonChannel>,
     pub publickey_cache: InvalidationCacheMap<(String, Fingerprint), DaemonBackendAuthResponse>,
     pub auth: Option<DaemonBackendAuthResponse>,
@@ -58,6 +62,7 @@ impl<T: DaemonExtra> Handler for DaemonSSHHandler<T> {
                                 id: server,
                                 name: server.to_string(),
                                 permissions: BackendAuthServerPermissions::all(),
+                                actor: None,
                             });
                         }
                     }
@@ -341,10 +346,18 @@ impl<T: DaemonExtra> Handler for DaemonSSHHandler<T> {
                         debug!("Channel was already taken on subsystem request");
                         return session.channel_failure(channel_id);
                     };
+                    let daemon = self.daemon.clone();
                     let mut sftp = DaemonSftpSession {
                         access: HashMap::new(),
                         file_handles: HashMap::new(),
                         version: None,
+                        activity: SftpActivity {
+                            record: Box::new(move |event| {
+                                daemon.record_activity(Some(event.actor), |_actor| event);
+                            }),
+                            ip: self.ip(),
+                            servers: HashMap::new(),
+                        },
                     };
 
                     for server in auth {
@@ -377,6 +390,12 @@ impl<T: DaemonExtra> Handler for DaemonSSHHandler<T> {
                                         );
                                     }) {
                                     Ok(storage) => {
+                                        if let Some(actor) = server.actor {
+                                            sftp.activity.servers.insert(
+                                                vec!["servers".to_owned(), server.name.clone()],
+                                                (server.id, actor),
+                                            );
+                                        }
                                         sftp.access.insert(
                                             vec!["servers".to_owned(), server.name.clone()],
                                             (
@@ -452,6 +471,27 @@ impl<T: DaemonExtra> Handler for DaemonSSHHandler<T> {
 }
 
 impl<T: DaemonExtra> DaemonSSHHandler<T> {
+    pub(crate) fn ip(&self) -> Option<String> {
+        self.peer_addr
+            .map(|addr| addr.ip().to_canonical().to_string())
+    }
+
+    pub(crate) fn command_recorder(
+        &self,
+        server_id: u32,
+        actor: Option<i32>,
+    ) -> Option<CommandRecorder> {
+        let actor = actor?;
+        let daemon = self.daemon.clone();
+        let ip = self.ip();
+        Some(Box::new(move |command| {
+            daemon.record_activity(Some(actor), |actor| {
+                ActivityEvent::new(server_id, actor, activity::CONSOLE_COMMAND, ip.clone())
+                    .with("command", command)
+            });
+        }))
+    }
+
     pub(crate) fn find_server(
         auth: &DaemonBackendAuthResponse,
         id: &str,

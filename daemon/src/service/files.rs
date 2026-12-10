@@ -10,6 +10,7 @@ use crate::storage::StorageIdentifier;
 use crate::{Daemon, DaemonExtra};
 use async_trait::async_trait;
 use axum::extract::WebSocketUpgrade;
+use daemon_common::activity::{self, ActivityEvent};
 use daemon_common::service::files::FileEntry;
 use daemon_common::service::files::FilesService;
 use daemon_common::service::files::files_service_error::{
@@ -80,6 +81,7 @@ impl<T: DaemonExtra> FilesService for Daemon<T> {
         server_id: u32,
         path: String,
         limit: Option<u64>,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<FileResponse, ServerDownloadFileUserError> {
@@ -88,10 +90,17 @@ impl<T: DaemonExtra> FilesService for Daemon<T> {
             timestamp,
             &self.key.id,
             server_id,
+            actor,
             &path,
         )?;
         let storage = StorageIdentifier::Primary(server_id);
-        download_file(self, storage, path, limit).await
+        let response: Result<_, ServerDownloadFileUserError> =
+            download_file(self, storage, path.clone(), limit).await;
+        let response = response?;
+        self.record_activity(actor, |actor| {
+            ActivityEvent::new(server_id, actor, activity::FILE_DOWNLOAD, None).with("file", path)
+        });
+        Ok(response)
     }
 
     async fn server_upload_file(
@@ -108,6 +117,7 @@ impl<T: DaemonExtra> FilesService for Daemon<T> {
         &self,
         server_id: u32,
         path: String,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
         data: DataStream,
@@ -117,10 +127,17 @@ impl<T: DaemonExtra> FilesService for Daemon<T> {
             timestamp,
             &self.key.id,
             server_id,
+            actor,
             &path,
         )?;
         let storage = StorageIdentifier::Primary(server_id);
-        write_file(self, storage, path, data).await
+        let written: Result<(), ServerUploadFileUserError> =
+            write_file(self, storage, path.clone(), data).await;
+        written?;
+        self.record_activity(actor, |actor| {
+            ActivityEvent::new(server_id, actor, activity::FILE_UPLOAD, None).with("file", path)
+        });
+        Ok(())
     }
 
     async fn server_write_file_by_url(
