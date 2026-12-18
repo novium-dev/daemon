@@ -205,10 +205,10 @@ chacha20 = "0.10.2"
 signal-hook = "0.4"
 rayon = "1.12"
 termion = "4.0.6"
-http = "1.5.0"
+http = "1.6.0"
 async-trait = "0.1"
-tracing = "0.1.44"
-tracing-subscriber = "0.3.23"
+tracing = "0.1.45"
+tracing-subscriber = "0.3.24"
 hex = "0.4.3"
 java-properties = "2.0.0"
 ini = { package = "rust-ini", version = "0.21.3" }
@@ -240,7 +240,7 @@ git = "https://github.com/fussybeaver/bollard.git"
 rev = "427d06d010589379896015f1386ecf0105b548a3"
 
 [workspace.dependencies.rustls]
-version = "0.23.46"
+version = "0.23.49"
 #default-features = false
 #features = [
 #  "ring",
@@ -296,7 +296,7 @@ version = "1.0"
 features = ["preserve_order"]
 
 [workspace.dependencies.tokio]
-version = "1.54.1"
+version = "1.54.2"
 
 [workspace.dependencies.tokio-util]
 version = "0.7.20"
@@ -348,7 +348,7 @@ features = [
 ]
 
 [workspace.dependencies.chrono]
-version = "0.4.45"
+version = "0.4.46"
 features = ["serde"]
 
 [workspace.dependencies.uuid]
@@ -368,7 +368,7 @@ version = "2.5"
 features = ["serde"]
 
 [workspace.dependencies.indexmap]
-version = "2.14.2"
+version = "2.15.0"
 features = ["serde"]
 
 [workspace.dependencies.serde_yaml_ng]
