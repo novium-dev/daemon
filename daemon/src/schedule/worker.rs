@@ -21,7 +21,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tokio::io::AsyncWriteExt as _;
 use tokio::time::Instant;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 pub async fn task(
     server_id: u32,
@@ -124,8 +124,19 @@ async fn run(
                 ScheduleStep::ContainerCommand { command } => {
                     exec(daemon.clone(), server_id, command.clone()).await
                 }
-                ScheduleStep::Backup { storage, retention } => {
-                    backup(daemon.clone(), server_id, storage.clone(), *retention).await
+                ScheduleStep::Backup {
+                    storage,
+                    retention,
+                    limit,
+                } => {
+                    backup(
+                        daemon.clone(),
+                        server_id,
+                        storage.clone(),
+                        *retention,
+                        *limit,
+                    )
+                    .await
                 }
                 ScheduleStep::Prune { storage, retention } => {
                     prune(daemon.clone(), server_id, storage.clone(), *retention).await;
@@ -281,7 +292,8 @@ async fn kill(daemon: Daemon<impl DaemonExtra>, server_id: u32) -> ScheduleStepR
 /// policy afterwards.
 ///
 /// A failed backup interrupts the schedule. A failed prune does not, since the
-/// backup itself did land and the next run prunes again.
+/// backup itself did land and the next run prunes again. A backup the server
+/// has no room for under `limit` is skipped without interrupting the schedule.
 ///
 /// Cancel safe
 #[inline(always)]
@@ -290,11 +302,31 @@ async fn backup(
     server_id: u32,
     storage: Option<String>,
     retention: Option<BackupRetention>,
+    limit: Option<u32>,
 ) -> ScheduleStepResult {
     // Ensure neither the backup nor the prune that follows it gets cancelled
     // half way through when the schedule is removed or updated.
     tokio::task::spawn(async move {
         let id = StorageIdentifier::Primary(server_id);
+        if let Some(limit) = limit {
+            match backup::list_backups::<StorageError>(&daemon, id).await {
+                Ok(backups) if backups.len() as u64 >= u64::from(limit) => {
+                    warn!(
+                        "Schedule skipped a backup of server {server_id}: it already holds {} of {limit} backups",
+                        backups.len()
+                    );
+                    if let Some(retention) = retention {
+                        prune_logged(&daemon, server_id, storage.as_ref(), retention).await;
+                    }
+                    return ScheduleStepResult::Continue;
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    error!("Schedule failed to list the backups of server {server_id}: {err:?}");
+                    return ScheduleStepResult::Interrupt;
+                }
+            }
+        }
         let created = match storage.as_ref() {
             Some(storage) => {
                 backup::create_backup::<StorageError>(&daemon, id, storage, None).await

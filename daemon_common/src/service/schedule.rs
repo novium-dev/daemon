@@ -71,6 +71,11 @@ pub enum ScheduleStep {
         storage: Option<String>,
         /// The policy to apply after the backup, `null` to keep every backup.
         retention: Option<BackupRetention>,
+        /// The most backups the server may hold across every storage. The
+        /// backup is skipped when the server already holds this many, `null`
+        /// for no limit.
+        #[serde(default)]
+        limit: Option<u32>,
     },
     /// Applies a retention policy without creating a backup first.
     #[serde(rename = "prune")]
