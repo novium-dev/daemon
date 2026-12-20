@@ -606,6 +606,7 @@ async fn insert_dummy(
 }
 
 /// ONLY EXECUTE INSIDE A TRANSACTION
+#[expect(clippy::too_many_arguments)]
 async fn modify0<T: FromServerImageDifferent + FromServerImageMissingTag + From<sqlx::Error>>(
     tx: &mut Transaction<'_, MySql>,
     server_id: u32,
