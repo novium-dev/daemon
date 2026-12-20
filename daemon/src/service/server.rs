@@ -60,6 +60,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         ports: Vec<ServerPortEntryPayload>,
         network: ServerNetworkPayload,
         group: String,
+        auto_start: bool,
     ) -> Result<u32, CreateServerError> {
         let Some(_) = self.config.storage.get(&storage) else {
             return Err(CreateServerError::StorageLocationNotFound);
@@ -77,6 +78,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
                     Some(ports),
                     Some(network),
                     Some(group),
+                    Some(auto_start),
                 )
                 .await?;
                 Ok(id)
@@ -100,19 +102,10 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         let mut conn = self.conn.acquire().await?;
         conn.transaction(|tx| {
             Box::pin(async move {
-                modify0::<UpdateServerError>(tx, server_id, resource, build, ports, network, group)
-                    .await?;
-                if let Some(auto_start) = auto_start {
-                    query!(
-                        "UPDATE `servers` SET `auto_start` = ? WHERE `id` = ?",
-                        auto_start,
-                        server_id
-                    )
-                    .execute(&mut **tx)
-                    .await
-                    .inspect_err(|err| error!("Unable to update server auto start: {err:?}"))?;
-                }
-                Ok(())
+                modify0::<UpdateServerError>(
+                    tx, server_id, resource, build, ports, network, group, auto_start,
+                )
+                .await
             })
         })
         .await
@@ -621,6 +614,7 @@ async fn modify0<T: FromServerImageDifferent + FromServerImageMissingTag + From<
     ports: Option<Vec<ServerPortEntryPayload>>,
     network: Option<ServerNetworkPayload>,
     group: Option<String>,
+    auto_start: Option<bool>,
 ) -> Result<(), T> {
     if let Some(resource) = &resource {
         query!(
@@ -921,6 +915,16 @@ async fn modify0<T: FromServerImageDifferent + FromServerImageMissingTag + From<
         .inspect_err(|err| error!("Unable to update server group: {err:?}"))?;
     }
 
+    if let Some(auto_start) = auto_start {
+        query!(
+            "UPDATE `servers` SET `auto_start` = ? WHERE `id` = ?",
+            auto_start,
+            server_id
+        )
+        .execute(&mut **tx)
+        .await
+        .inspect_err(|err| error!("Unable to update server auto start: {err:?}"))?;
+    }
     Ok(())
 }
 

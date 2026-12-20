@@ -45,6 +45,8 @@ pub trait ServerService {
     ///
     /// A empty group string counts as no group.
     /// See [`GroupService::configure_group`] for group conditions.
+    /// `auto_start` decides if the server is started again when the daemon starts and the
+    /// server was running before (e.g. after a reboot of the host).
     #[route("", method = PUT)]
     #[error(server::{image_different, image_missing_tag}, storage::location_not_found, group::invalid_name <- [sql:check], sql::failure <- [sql:*])]
     #[example("examples/server.create.json")]
@@ -56,6 +58,7 @@ pub trait ServerService {
         ports: Vec<ServerPortEntryPayload>,
         network: ServerNetworkPayload,
         group: String,
+        auto_start: bool,
     ) -> Result<u32, _>;
 
     /// Updates an existing server

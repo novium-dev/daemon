@@ -495,10 +495,12 @@ impl<T: DaemonExtra> Daemon<T> {
             .copied()
             .collect::<HashSet<_>>();
         let mut started = 0i32;
+        let mut server_task = self.server_task.lock().await;
         for id in ids.into_iter().filter(|id| !attached.contains(id)) {
-            tokio::task::spawn(FetchedServer::queue_start(self.clone(), id, Duration::ZERO));
+            server_task.spawn(FetchedServer::queue_start(self.clone(), id, Duration::ZERO));
             started = started.saturating_add(1);
         }
+        drop(server_task);
 
         if started > 0i32 {
             info!(
