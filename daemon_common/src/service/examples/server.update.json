@@ -4,5 +4,6 @@
     "ram": 2048,
     "swap": 0,
     "disk": null
-  }
+  },
+  "auto_start": true
 }

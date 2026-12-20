@@ -22,8 +22,8 @@ use futures_util::{FutureExt as _, TryFutureExt as _};
 use libc::{SIGINT, SIGTERM};
 use signal_hook::iterator::Signals;
 use sqlx::mysql::MySqlPoolOptions;
-use sqlx::query;
-use std::collections::HashMap;
+use sqlx::{query, query_scalar};
+use std::collections::{HashMap, HashSet};
 use std::io::{self, ErrorKind};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -300,6 +300,8 @@ impl<T: DaemonExtra> Daemon<T> {
 
         storage::worker::run(daemon.clone()).await;
 
+        daemon.start_previously_running().await;
+
         Ok(daemon)
     }
 
@@ -468,6 +470,41 @@ impl<T: DaemonExtra> Daemon<T> {
             if restored > 0i32 {
                 info!("Successfully reattached to {} container", restored);
             }
+        }
+    }
+
+    async fn start_previously_running(&self) {
+        let ids = match query_scalar!(
+            r#"SELECT `id` AS `id: u32` FROM `servers` WHERE `running` = TRUE AND `auto_start` = TRUE"#
+        )
+        .fetch_all(&*self.conn)
+        .await
+        {
+            Ok(ids) => ids,
+            Err(err) => {
+                warn!("Failed to select servers to start after reboot: {err:?}");
+                return;
+            }
+        };
+
+        let attached = self
+            .servers
+            .lock()
+            .await
+            .keys()
+            .copied()
+            .collect::<HashSet<_>>();
+        let mut started = 0i32;
+        for id in ids.into_iter().filter(|id| !attached.contains(id)) {
+            tokio::task::spawn(FetchedServer::queue_start(self.clone(), id, Duration::ZERO));
+            started = started.saturating_add(1);
+        }
+
+        if started > 0i32 {
+            info!(
+                "Starting {} servers that were running before the daemon stopped",
+                started
+            );
         }
     }
 }

@@ -119,6 +119,7 @@ mod test {
                     None,
                     None,
                     None,
+                    None,
                 )
                 .await
                 .expect("failed to update server");

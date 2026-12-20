@@ -93,6 +93,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         ports: Option<Vec<ServerPortEntryPayload>>,
         network: Option<ServerNetworkPayload>,
         group: Option<String>,
+        auto_start: Option<bool>,
     ) -> Result<(), UpdateServerError> {
         server_required::<UpdateServerError>(&self.conn, &self.servers, server_id).await?;
 
@@ -100,7 +101,18 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         conn.transaction(|tx| {
             Box::pin(async move {
                 modify0::<UpdateServerError>(tx, server_id, resource, build, ports, network, group)
+                    .await?;
+                if let Some(auto_start) = auto_start {
+                    query!(
+                        "UPDATE `servers` SET `auto_start` = ? WHERE `id` = ?",
+                        auto_start,
+                        server_id
+                    )
+                    .execute(&mut **tx)
                     .await
+                    .inspect_err(|err| error!("Unable to update server auto start: {err:?}"))?;
+                }
+                Ok(())
             })
         })
         .await

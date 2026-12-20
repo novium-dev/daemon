@@ -399,6 +399,8 @@ impl FetchedServer {
             return Err(ServerStartError::Docker(err));
         }
 
+        Self::set_running(self.id, true, &daemon.conn).await;
+
         let server_id = self.id;
         attach(
             daemon,

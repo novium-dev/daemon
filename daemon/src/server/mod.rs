@@ -320,6 +320,21 @@ impl FetchedServer {
         }
         HashSet::new()
     }
+
+    /// Persists whether the server should be running, so it can be started again after the
+    /// host rebooted.
+    pub async fn set_running(id: u32, running: bool, conn: &Pool<MySql>) {
+        if let Err(err) = query!(
+            "UPDATE `servers` SET `running` = ? WHERE `id` = ?",
+            running,
+            id
+        )
+        .execute(conn)
+        .await
+        {
+            tracing::warn!("Failed to persist running state of server {id}: {err:?}");
+        }
+    }
 }
 
 impl sqlx::Type<MySql> for ServerLock {
