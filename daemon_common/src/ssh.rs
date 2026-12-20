@@ -10,4 +10,8 @@ pub struct DaemonBackendAuthServer {
 
     #[schema(value_type = i32)]
     pub permissions: BackendAuthServerPermissions,
+
+    /// The backend's id of the user. Actions are only reported to the backend when set
+    #[serde(default)]
+    pub actor: Option<i32>,
 }

@@ -14,6 +14,7 @@ use crate::service::server::terminal::terminal_websocket_handle;
 use crate::sql;
 use crate::storage::StorageIdentifier;
 use crate::storage::sync::{StorageError, storage_lock, storage_read_timeout};
+use crate::terminal::CommandRecorder;
 use crate::utils::server_required;
 use crate::{Daemon, DaemonExtra, storage};
 use async_trait::async_trait;
@@ -24,6 +25,7 @@ use bollard::query_parameters::StatsOptions;
 use core::sync::atomic::AtomicU16;
 use core::sync::atomic::Ordering;
 use core::time::Duration;
+use daemon_common::activity::{self, ActivityEvent};
 use daemon_common::service::files::task::StorageTask;
 use daemon_common::service::server::error_server_image_different::FromServerImageDifferent;
 use daemon_common::service::server::error_server_image_missing_tag::FromServerImageMissingTag;
@@ -430,6 +432,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
                 Arc::new(AtomicU16::new(cols.unwrap_or_default())),
                 Arc::new(AtomicU16::new(rows.unwrap_or_default())),
                 write,
+                None,
             )
         })))
     }
@@ -441,6 +444,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         cols: Option<u16>,
         rows: Option<u16>,
         write: bool,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<WebsocketResponse, ServerTerminalUserError> {
@@ -449,8 +453,18 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
             timestamp,
             &self.key.id,
             server_id,
+            actor,
             write,
         )?;
+        let on_command = actor.filter(|_| write).map(|actor| -> CommandRecorder {
+            let daemon = self.clone();
+            Box::new(move |command| {
+                daemon.record_activity(Some(actor), |actor| {
+                    ActivityEvent::new(server_id, actor, activity::CONSOLE_COMMAND, None)
+                        .with("command", command)
+                });
+            })
+        });
 
         let (_, server_data) =
             server_required::<ServerTerminalUserError>(&self.conn, &self.servers, server_id)
@@ -465,6 +479,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
                 Arc::new(AtomicU16::new(cols.unwrap_or_default())),
                 Arc::new(AtomicU16::new(rows.unwrap_or_default())),
                 write,
+                on_command,
             )
         })))
     }
@@ -557,6 +572,7 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         cols: Option<u16>,
         rows: Option<u16>,
         command: JsonVec<String>,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<WebsocketResponse, ExecServerInteractiveUserError> {
@@ -565,12 +581,17 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
             timestamp,
             &self.key.id,
             server_id,
+            actor,
             &command,
         )?;
 
         let (server, server_data) =
             server_required::<ExecServerInteractiveUserError>(&self.conn, &self.servers, server_id)
                 .await?;
+        self.record_activity(actor, |actor| {
+            ActivityEvent::new(server_id, actor, activity::EXEC_COMMAND, None)
+                .with("command", command.0.join(" "))
+        });
 
         let docker = Arc::clone(&self.docker);
         Ok(WebsocketResponse(ws.on_upgrade(move |socket| {

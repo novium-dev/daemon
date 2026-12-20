@@ -18,9 +18,10 @@ pub struct DaemonSSHServer<T: DaemonExtra> {
 impl<T: DaemonExtra> Server for DaemonSSHServer<T> {
     type Handler = DaemonSSHHandler<T>;
 
-    fn new_client(&mut self, _peer_addr: Option<SocketAddr>) -> Self::Handler {
+    fn new_client(&mut self, peer_addr: Option<SocketAddr>) -> Self::Handler {
         DaemonSSHHandler {
             daemon: self.daemon.clone(),
+            peer_addr,
             channels: HashMap::new(),
             publickey_cache: InvalidationCacheMap::new(self.cache_invalidation),
             auth: None,

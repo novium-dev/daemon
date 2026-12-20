@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 use crate::ServerData;
-use crate::terminal::{TerminalData, TerminalSessionOrigin, new_session};
+use crate::terminal::{CommandRecorder, TerminalData, TerminalSessionOrigin, new_session};
 use crate::utils::ChannelInterceptor;
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use bollard::Docker;
@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 pub const WEBSOCKET_RESIZE_MAGIC: &str = "DAEMON_TTY_RESIZE:";
 
+#[expect(clippy::too_many_arguments)]
 pub(super) async fn terminal_websocket_handle(
     id: u32,
     docker: Arc<Docker>,
@@ -17,6 +18,7 @@ pub(super) async fn terminal_websocket_handle(
     cols: Arc<AtomicU16>,
     rows: Arc<AtomicU16>,
     write: bool,
+    on_command: Option<CommandRecorder>,
 ) {
     let sender = Arc::clone(&server_data.sender);
     let attach_write = Arc::clone(&server_data.attach_write);
@@ -65,6 +67,7 @@ pub(super) async fn terminal_websocket_handle(
             rows,
             origin: TerminalSessionOrigin::Web,
             write,
+            on_command,
         },
         docker,
         server_data,

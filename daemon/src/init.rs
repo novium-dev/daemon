@@ -298,6 +298,12 @@ impl<T: DaemonExtra> Daemon<T> {
                 Arc::clone(&daemon.conn),
             ));
 
+        daemon
+            .server_task_cancellable
+            .lock()
+            .await
+            .spawn(crate::activity::run(daemon.clone()));
+
         storage::worker::run(daemon.clone()).await;
 
         Ok(daemon)
