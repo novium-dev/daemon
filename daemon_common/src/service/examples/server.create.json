@@ -48,5 +48,6 @@
         "ipv6": 2
       }
     ]
-  }
+  },
+  "auto_start": true
 }

@@ -240,6 +240,7 @@ pub(crate) fn create_dummy_server(
             networks: Vec::new(),
         },
         String::new(),
+        true,
     )
 }
 

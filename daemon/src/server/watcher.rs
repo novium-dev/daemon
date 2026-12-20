@@ -177,6 +177,9 @@ pub async fn watch(
     server_data.restart.fetch_or(failure, Ordering::Relaxed);
 
     let do_restart = server_data.restart.fetch_and(false, Ordering::Relaxed);
+    if !do_restart && !daemon.shutdown_token.is_cancelled() {
+        FetchedServer::set_running(server_id, false, &daemon.conn).await;
+    }
     if do_restart {
         tokio::task::spawn(FetchedServer::queue_start(
             daemon.clone(),
