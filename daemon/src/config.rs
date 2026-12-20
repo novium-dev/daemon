@@ -1,6 +1,5 @@
-#[cfg(target_os = "linux")]
-use crate::storage;
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::storage;
 use crate::storage::StorageBackend;
 pub use crate::storage::archive::compression::{ArchiveCompression, CompressionLevel};
 use crate::storage::backup::BackupBackend;
