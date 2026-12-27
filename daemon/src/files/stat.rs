@@ -92,12 +92,6 @@ pub async fn stat_file<
         .inspect_err(|err| error!("Failed to stat file (detect): {err:?}"))?;
     }
 
-    let relative_path = path.join(filename.clone());
     drop(lock);
-    Ok(metadata.into_fileentry(
-        filename,
-        relative_path.to_string_lossy().to_string(),
-        link_path,
-        archive,
-    ))
+    Ok(metadata.into_fileentry(filename, link_path, archive))
 }

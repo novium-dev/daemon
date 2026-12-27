@@ -62,7 +62,6 @@ pub async fn list_files<
         let mut link_path = None;
         let mut archive = false;
 
-        let relative_path = path.join(entry.file_name());
         let file_name = entry.file_name().to_string_lossy().to_string();
         if metadata.is_symlink() {
             link_path = Some(
@@ -90,12 +89,7 @@ pub async fn list_files<
             .inspect_err(|err| error!("Failed to list files (detect): {err:?}"))?;
         }
 
-        files.push(metadata.into_fileentry(
-            file_name,
-            relative_path.to_string_lossy().to_string(),
-            link_path,
-            archive,
-        ));
+        files.push(metadata.into_fileentry(file_name, link_path, archive));
     }
     drop(lock);
     Ok(files)

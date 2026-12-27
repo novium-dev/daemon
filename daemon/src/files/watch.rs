@@ -25,7 +25,7 @@ use indexmap::IndexMap;
 use std::io;
 use std::io::ErrorKind;
 use std::os::fd::{AsRawFd as _, OwnedFd};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
@@ -122,7 +122,7 @@ async fn handle_websocket(
             return;
         }
     };
-    let mut current_list = match resolve_list(&current_fd, &current_path).await {
+    let mut current_list = match resolve_list(&current_fd).await {
         Ok(list) => list,
         Err(err) => {
             error!("Closing connection. Unable to resolve directory contents: {err:?}");
@@ -303,10 +303,8 @@ async fn handle_notification(
                             .await?;
                     responses.extend(responses_result);
                     if reload {
-                        responses.extend(
-                            handle_reload(&current_fd.load(), current_path, current_list, true)
-                                .await?,
-                        );
+                        responses
+                            .extend(handle_reload(&current_fd.load(), current_list, true).await?);
                     }
                     reload
                 }
@@ -314,9 +312,7 @@ async fn handle_notification(
                 false
             };
             if (*current_ino == from_parent_inode || *current_ino == to_parent_inode) && !reload {
-                responses.extend(
-                    handle_reload(&current_fd.load(), current_path, current_list, false).await?,
-                );
+                responses.extend(handle_reload(&current_fd.load(), current_list, false).await?);
             }
         }
         StorageNotification::Update {
@@ -326,16 +322,12 @@ async fn handle_notification(
             if parent_inode == Some(*current_ino)
                 || inode.is_some_and(|ino| current_list.contains_key(&ino))
             {
-                responses.extend(
-                    handle_reload(&current_fd.load(), current_path, current_list, false).await?,
-                );
+                responses.extend(handle_reload(&current_fd.load(), current_list, false).await?);
             }
         }
         StorageNotification::Create { parent_inode, .. } => {
             if parent_inode == *current_ino {
-                responses.extend(
-                    handle_reload(&current_fd.load(), current_path, current_list, false).await?,
-                );
+                responses.extend(handle_reload(&current_fd.load(), current_list, false).await?);
             }
         }
         StorageNotification::Delete {
@@ -347,18 +339,14 @@ async fn handle_notification(
                         .await?;
                 responses.extend(responses_result);
                 if reload {
-                    responses.extend(
-                        handle_reload(&current_fd.load(), current_path, current_list, true).await?,
-                    );
+                    responses.extend(handle_reload(&current_fd.load(), current_list, true).await?);
                 }
                 reload
             } else {
                 false
             };
             if parent_inode == *current_ino && !reload {
-                responses.extend(
-                    handle_reload(&current_fd.load(), current_path, current_list, false).await?,
-                );
+                responses.extend(handle_reload(&current_fd.load(), current_list, false).await?);
             }
         }
         StorageNotification::RenameFrom { parent_inode, .. } => {
@@ -366,14 +354,10 @@ async fn handle_notification(
                 handle_reload_work_directory(root, current_fd, current_ino, current_path).await?;
             responses.extend(responses_result);
             if reload {
-                responses.extend(
-                    handle_reload(&current_fd.load(), current_path, current_list, true).await?,
-                );
+                responses.extend(handle_reload(&current_fd.load(), current_list, true).await?);
             }
             if parent_inode == Some(*current_ino) && !reload {
-                responses.extend(
-                    handle_reload(&current_fd.load(), current_path, current_list, false).await?,
-                );
+                responses.extend(handle_reload(&current_fd.load(), current_list, false).await?);
             }
         }
     }
@@ -393,9 +377,7 @@ async fn handle_command(
             let (reload, mut responses) =
                 handle_reload_work_directory(root, current_fd, current_ino, current_path).await?;
 
-            responses.extend(
-                handle_reload(&current_fd.load(), current_path, current_list, reload).await?,
-            );
+            responses.extend(handle_reload(&current_fd.load(), current_list, reload).await?);
 
             responses
         }
@@ -502,15 +484,12 @@ async fn handle_work_directory_change(
         path: current_path.to_string_lossy().to_string(),
         reason: FilesWatchWorkDirectoryChangedReason::Changed,
     }];
-    responses.extend(handle_reload(&current_fd.load(), current_path, current_list, true).await?);
+    responses.extend(handle_reload(&current_fd.load(), current_list, true).await?);
 
     Ok(responses)
 }
 
-async fn resolve_list(
-    current_fd: &Dir,
-    current_path: &Path,
-) -> Result<IndexMap<u64, FileEntry>, io::Error> {
+async fn resolve_list(current_fd: &Dir) -> Result<IndexMap<u64, FileEntry>, io::Error> {
     let readdir = current_fd
         .read_dir(".")
         .await?
@@ -522,7 +501,6 @@ async fn resolve_list(
         let mut link_path = None;
         let mut archive = false;
 
-        let relative_path = current_path.join(entry.file_name());
         let file_name = entry.file_name().to_string_lossy().to_string();
         if metadata.is_symlink() {
             link_path = Some(
@@ -552,12 +530,7 @@ async fn resolve_list(
 
         map.insert(
             metadata.ino(),
-            metadata.into_fileentry(
-                file_name,
-                relative_path.to_string_lossy().to_string(),
-                link_path,
-                archive,
-            ),
+            metadata.into_fileentry(file_name, link_path, archive),
         );
     }
     Ok(map)
@@ -565,11 +538,10 @@ async fn resolve_list(
 
 async fn handle_reload(
     current_fd: &Dir,
-    current_path: &Path,
     current_list: &mut IndexMap<u64, FileEntry>,
     fresh: bool,
 ) -> Result<Vec<FilesWatchResponseEntry>, io::Error> {
-    let list = resolve_list(current_fd, current_path).await?;
+    let list = resolve_list(current_fd).await?;
     if fresh {
         *current_list = list;
         Ok(vec![FilesWatchResponseEntry::Reset {

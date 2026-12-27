@@ -121,23 +121,11 @@ async fn storage_path(
 }
 
 pub trait IntoFileEntry {
-    fn into_fileentry(
-        self,
-        filename: String,
-        relative_path: String,
-        path: Option<String>,
-        archive: bool,
-    ) -> FileEntry;
+    fn into_fileentry(self, filename: String, path: Option<String>, archive: bool) -> FileEntry;
 }
 
 impl IntoFileEntry for Metadata {
-    fn into_fileentry(
-        self,
-        filename: String,
-        relative_path: String,
-        path: Option<String>,
-        archive: bool,
-    ) -> FileEntry {
+    fn into_fileentry(self, filename: String, path: Option<String>, archive: bool) -> FileEntry {
         let mut r#type = 0;
         let file_type = self.file_type();
         if file_type.is_dir() {
@@ -159,8 +147,6 @@ impl IntoFileEntry for Metadata {
             name: filename,
             path,
             mode: self.mode() | r#type,
-            #[expect(deprecated)]
-            relative_path,
             size: self.size(),
             uid: self.uid(),
             gid: self.gid(),
