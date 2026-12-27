@@ -90,7 +90,7 @@ pub async fn database<E: From<sqlx::Error>>(
 ) -> Result<Option<crate::database::FetchedDatabase>, E> {
     let Some(database) = query_as!(
         crate::database::Database,
-        "SELECT * FROM `databases` WHERE `id` = ? LIMIT 1",
+        "SELECT * FROM `databases` WHERE `id` = ? LIMIT 1 FOR UPDATE",
         database_id
     )
     .fetch_optional(conn)

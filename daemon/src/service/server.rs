@@ -789,7 +789,7 @@ async fn modify0<T: FromServerImageDifferent + FromServerImageMissingTag + From<
             }
 
             if let Some(default_tag) = query_scalar!(
-                "SELECT `default_tag` FROM `images` WHERE `id` = ?",
+                "SELECT `default_tag` FROM `images` WHERE `id` = ? FOR UPDATE",
                 image_id
             )
             .fetch_optional(&mut **tx)
@@ -800,7 +800,7 @@ async fn modify0<T: FromServerImageDifferent + FromServerImageMissingTag + From<
                 }
 
                 let parents_current = query_scalar!(
-                    "SELECT `parent` FROM `image_parents` WHERE `image` = ?",
+                    "SELECT `parent` FROM `image_parents` WHERE `image` = ? FOR UPDATE",
                     image_id
                 )
                 .fetch_all(&mut **tx)

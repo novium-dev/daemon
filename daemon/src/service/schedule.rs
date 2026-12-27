@@ -92,21 +92,16 @@ impl<T: DaemonExtra> ScheduleService for Daemon<T> {
         let daemon = self.clone();
         tokio::task::spawn(async move {
             conn.transaction(move |tx| Box::pin(async move {
-                let Some(_) = query_scalar!("SELECT `id` FROM `schedules` WHERE `id` = ? AND `server` = ?", schedule_id, server_id)
-                    .fetch_optional(&mut **tx)
-                    .await
-                    .inspect_err(|err| error!("Failed to select schedule: {:?}", err))? else {
-                    return Err(UpdateScheduleError::ScheduleNotFound);
-                };
-
-                query!("UPDATE `schedules` SET `policy` = ?, `schedule` = ?, `timezone` = ? WHERE `id` = ? AND `server` = ?", match policy {
+                if query!("UPDATE `schedules` SET `policy` = ?, `schedule` = ?, `timezone` = ? WHERE `id` = ? AND `server` = ?", match policy {
                     ScheduleRunPolicy::Always => "always",
                     ScheduleRunPolicy::Running => "running",
                     ScheduleRunPolicy::Stopped => "stopped",
                 }, cron.to_string(), timezone.to_string(), schedule_id, server_id)
                     .execute(&mut **tx)
                     .await
-                    .inspect_err(|err| error!("Failed to update schedule: {err:?}"))?;
+                    .inspect_err(|err| error!("Failed to update schedule: {err:?}"))?.rows_affected() == 0 {
+                    return Err(UpdateScheduleError::ScheduleNotFound);
+                }
 
                 query!("DELETE FROM `schedule_steps` WHERE `schedule` = ?", schedule_id)
                     .execute(&mut **tx)
