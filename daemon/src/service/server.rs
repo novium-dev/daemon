@@ -29,9 +29,9 @@ use daemon_common::service::server::error_server_image_different::FromServerImag
 use daemon_common::service::server::error_server_image_missing_tag::FromServerImageMissingTag;
 use daemon_common::service::server::server_service_error::{
     CreateServerError, DeleteServerError, ExecServerError, ExecServerInteractiveError,
-    ExecServerInteractiveUserError, KillServerError, RestartServerError, ServerStatsError,
-    ServerStatsUserError, ServerStatusError, ServerTerminalError, ServerTerminalUserError,
-    StartServerError, StopServerError, UpdateServerError,
+    ExecServerInteractiveUserError, KillServerError, RestartServerError, ServerConsoleError,
+    ServerStatsError, ServerStatsUserError, ServerStatusError, ServerTerminalError,
+    ServerTerminalUserError, StartServerError, StopServerError, UpdateServerError,
 };
 use daemon_common::service::server::task::ServerTask;
 use daemon_common::service::server::{
@@ -44,6 +44,7 @@ use daemon_common::service::{JsonVec, WebsocketResponse};
 use daemon_common::task::TaskDescriptor;
 use daemon_common::user::UserSignature;
 use futures::TryStreamExt as _;
+use ringbuffer::RingBuffer as _;
 use sqlx::{Connection as _, MySql, Transaction, query, query_scalar};
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -413,6 +414,14 @@ impl<T: DaemonExtra> ServerService for Daemon<T> {
         });
 
         Ok(())
+    }
+
+    async fn server_console(&self, server_id: u32) -> Result<String, ServerConsoleError> {
+        let (_, server_data) =
+            server_required::<ServerConsoleError>(&self.conn, &self.servers, server_id).await?;
+
+        let history = server_data.buffer.lock().await.to_vec();
+        Ok(String::from_utf8_lossy(&history).into_owned())
     }
 
     async fn server_terminal(

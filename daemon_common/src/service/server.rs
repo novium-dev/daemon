@@ -117,6 +117,14 @@ pub trait ServerService {
     #[example("examples/server.exec.json")]
     async fn exec_server(&self, server_id: u32, cmd: Vec<String>);
 
+    /// Gets the buffered console output of a server
+    ///
+    /// Returns the same history a terminal websocket receives when it connects,
+    /// decoded as UTF-8 with invalid sequences replaced.
+    #[route("/{server_id}/console", method = GET)]
+    #[error(server::not_found, sql::failure <- [sql:*])]
+    async fn server_console(&self, server_id: u32) -> Result<String, _>;
+
     /// A websocket for interaction with the terminal
     #[route("/{server_id}/terminal", method = WS, query = [ cols, rows, write ])]
     #[error(server::not_found, sql::failure <- [sql:*])]
