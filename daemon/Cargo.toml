@@ -140,7 +140,7 @@ workspace = true
 features = ["serde"]
 
 [dependencies.russh]
-version = "0.66"
+version = "0.67"
 
 [dependencies.russh-sftp]
 version = "4"

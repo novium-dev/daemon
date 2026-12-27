@@ -22,16 +22,17 @@ impl<T: DaemonExtra> Daemon<T> {
             let mut methods = MethodSet::empty();
             methods.push(MethodKind::Password);
             methods.push(MethodKind::PublicKey);
-            let ssh_config = Arc::new(Config {
-                keys,
-                server_id: SshId::Standard(Cow::Owned(format!(
-                    "{}{}",
-                    common::SSH_BANNER_PREFIX,
-                    GIT_HASH
-                ))),
-                methods,
-                ..Config::default()
-            });
+
+            let mut ssh_config = Config::default();
+            ssh_config.keys = keys;
+            ssh_config.server_id = SshId::Standard(Cow::Owned(format!(
+                "{}{}",
+                common::SSH_BANNER_PREFIX,
+                GIT_HASH
+            )));
+            ssh_config.methods = methods;
+
+            let ssh_config = Arc::new(ssh_config);
             let mut server_task = self.server_task_cancellable.lock().await;
             for listener in ssh.listeners {
                 let daemon = self.clone();
