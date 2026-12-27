@@ -99,7 +99,7 @@ async fn storage_path(
                 if let Some(path_stripped) = path_stripped.get(37..) {
                     path = path_stripped.to_owned();
                 } else {
-                    path = String::new();
+                    path.clear();
                 }
 
                 Dir::clone(&dir)

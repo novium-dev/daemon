@@ -75,26 +75,6 @@ pub fn server_machine_id(server_id: u32) -> String {
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::server_machine_id;
-
-    #[test]
-    fn machine_id_has_the_id128_format() {
-        let machine_id = server_machine_id(1);
-
-        assert_eq!(machine_id.len(), 32);
-        assert!(
-            machine_id
-                .chars()
-                .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
-        );
-
-        assert_eq!(machine_id, server_machine_id(1), "not stable");
-        assert_ne!(machine_id, server_machine_id(2), "not unique per server");
-    }
-}
-
 pub fn from_mib(mib: impl Into<u64>) -> u64 {
     mib.into().saturating_mul(0x0010_0000)
 }
@@ -374,5 +354,25 @@ pub async fn read_dir_opt(target_dir: &Path) -> Result<Option<ReadDir>, io::Erro
         Ok(read_dir) => Ok(Some(read_dir)),
         Err(err) if err.kind() == ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::server_machine_id;
+
+    #[test]
+    fn machine_id_has_the_id128_format() {
+        let machine_id = server_machine_id(1);
+
+        assert_eq!(machine_id.len(), 32);
+        assert!(
+            machine_id
+                .chars()
+                .all(|character| character.is_ascii_hexdigit() && !character.is_ascii_uppercase())
+        );
+
+        assert_eq!(machine_id, server_machine_id(1), "not stable");
+        assert_ne!(machine_id, server_machine_id(2), "not unique per server");
     }
 }

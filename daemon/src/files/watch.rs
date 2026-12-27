@@ -289,8 +289,8 @@ async fn handle_notification(
             inode,
             ..
         } => {
-            let reload = if inode_in_path(root, inode, &current_fd.load(), current_ino).await? {
-                if let Ok(path) = process_path(root, &current_fd.load()).await {
+            let reload = inode_in_path(root, inode, &current_fd.load(), current_ino).await?
+                && if let Ok(path) = process_path(root, &current_fd.load()).await {
                     responses.push(FilesWatchResponseEntry::WorkDirectoryChanged {
                         reason: FilesWatchWorkDirectoryChangedReason::Update,
                         path: path.to_string_lossy().to_string(),
@@ -307,10 +307,7 @@ async fn handle_notification(
                             .extend(handle_reload(&current_fd.load(), current_list, true).await?);
                     }
                     reload
-                }
-            } else {
-                false
-            };
+                };
             if (*current_ino == from_parent_inode || *current_ino == to_parent_inode) && !reload {
                 responses.extend(handle_reload(&current_fd.load(), current_list, false).await?);
             }
