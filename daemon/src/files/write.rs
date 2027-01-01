@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+use crate::download::is_public_url;
 use crate::files::{into_regular_file, storage_path};
 use crate::storage::StorageIdentifier;
 use crate::storage::sync::{StorageLockData, storage_read_timeout};
@@ -241,10 +242,15 @@ async fn write_file_by_url0<
     notify: Sender<StorageNotification>,
     url: Url,
 ) -> Result<(), E> {
+    if !is_public_url(&url) {
+        warn!("Refusing to write file by url {url}: not a public http(s) url");
+        return Err(<E as FromHttpRequestFailed>::from());
+    }
+
     let parent_ino = storage_parent_ino(&storage, &path).await;
 
     let mut response = daemon
-        .client
+        .download_client
         .get(url.clone())
         .send()
         .await

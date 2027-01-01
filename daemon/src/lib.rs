@@ -3,6 +3,7 @@
 pub mod config;
 #[cfg(feature = "databases")]
 mod database;
+mod download;
 mod server;
 
 mod files;
@@ -82,6 +83,7 @@ where
     pub(crate) conn: Arc<Pool<MySql>>,
     pub(crate) runtime_dir: PathBuf,
     pub(crate) client: Arc<Client>,
+    pub(crate) download_client: Arc<Client>,
     pub(crate) started: Instant,
     pub(crate) extra: Arc<T>,
 

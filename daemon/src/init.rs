@@ -5,7 +5,7 @@ use crate::server::watcher::attach;
 use crate::storage::StorageIdentifier;
 use crate::storage::sync::{StorageError, StorageLockData, storage_read};
 use crate::utils::LinuxOnly;
-use crate::{Daemon, DaemonExtra, WithUserKey, ctlsock, schedule, sql, storage};
+use crate::{Daemon, DaemonExtra, WithUserKey, ctlsock, download, schedule, sql, storage};
 use bollard::models::{Ipam, IpamConfig, NetworkCreateRequest};
 use bollard::plugin::SystemInfoCgroupDriverEnum;
 use bollard::query_parameters::{
@@ -50,6 +50,8 @@ pub enum DaemonInitError {
     Dbus(#[from] zbus::Error),
     #[error("init docker cgroup error: Cgroup driver isn't systemd")]
     DockerCgroupModeInvalid,
+    #[error("init http client error: {0}")]
+    HttpClient(#[from] reqwest::Error),
 }
 
 impl Daemon<()> {
@@ -255,6 +257,7 @@ impl<T: DaemonExtra> Daemon<T> {
             started: Instant::now(),
             conn: Arc::new(conn),
             client: Arc::default(),
+            download_client: Arc::new(download::download_client()?),
             extra: Arc::new(extra),
 
             root,
