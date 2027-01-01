@@ -18,21 +18,20 @@ pub async fn open(
     session: &mut DaemonSftpSession,
     path: String,
     options: &OpenOptions,
+    required: BackendAuthServerPermissions,
 ) -> Result<SftpHandle, StatusCode> {
-    open_handle(session, path, options)
-        .await
-        .map(|(sftp_handle, handle, notify)| {
-            session
-                .file_handles
-                .insert(sftp_handle.clone(), (handle, notify));
-            sftp_handle
-        })
+    let (sftp_handle, handle, notify) = open_handle(session, path, options, required).await?;
+    session
+        .file_handles
+        .insert(sftp_handle.clone(), (handle, notify));
+    Ok(sftp_handle)
 }
 
 pub async fn open_handle(
     session: &DaemonSftpSession,
     path: String,
     options: &OpenOptions,
+    required: BackendAuthServerPermissions,
 ) -> Result<(SftpHandle, FileHandle, Option<Sender<StorageNotification>>), StatusCode> {
     let ResolvedPath {
         storage,
@@ -41,9 +40,15 @@ pub async fn open_handle(
     } = session.resolve_path(path)?;
     match storage {
         None => open_internal(session, &temp_prefix).map(|(name, handle)| (name, handle, None)),
-        Some((dir, permissions, notify)) => open_regular(dir, options, permissions, &temp_suffix)
-            .await
-            .map(|(sftp_handle, handle)| (sftp_handle, handle, notify)),
+        Some((dir, permissions, notify)) => {
+            if !permissions.contains(required) {
+                debug!("Tried to open a file with less permissions than required");
+                return Err(StatusCode::PermissionDenied);
+            }
+            open_regular(dir, options, permissions, &temp_suffix)
+                .await
+                .map(|(sftp_handle, handle)| (sftp_handle, handle, notify))
+        }
     }
 }
 

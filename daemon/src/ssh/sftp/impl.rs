@@ -65,6 +65,18 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
     ) -> Result<Handle, Self::Error> {
         debug!("Open {id} {filename} {}", pflags.bits());
 
+        let required = if pflags.intersects(
+            OpenFlags::WRITE
+                | OpenFlags::APPEND
+                | OpenFlags::CREATE
+                | OpenFlags::TRUNCATE
+                | OpenFlags::EXCLUDE,
+        ) {
+            BackendAuthServerPermissions::FILES_WRITE
+        } else {
+            BackendAuthServerPermissions::empty()
+        };
+
         let mut options = OpenOptions::new();
         let mut options = options
             .read(pflags.intersects(OpenFlags::READ))
@@ -78,7 +90,7 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             options = options.mode(mode);
         }
 
-        let handle = super::files::open(self, filename, options).await?;
+        let handle = super::files::open(self, filename, options, required).await?;
         debug!("Handle: {:?}", handle.as_bytes());
         Ok(Handle { id, handle })
     }
@@ -96,6 +108,7 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             self,
             path,
             OpenOptions::new().custom_flags(libc::O_DIRECTORY),
+            BackendAuthServerPermissions::empty(),
         )
         .await?;
         debug!("Handle: {:?}", handle.as_bytes());
@@ -164,6 +177,7 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             self,
             path,
             OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW),
+            BackendAuthServerPermissions::empty(),
         )
         .await?;
         super::files::fstat(&mut handle)
