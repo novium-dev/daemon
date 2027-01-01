@@ -6,9 +6,9 @@ use axum::http::StatusCode;
 use axum::routing::get;
 use axum::serve::IncomingStream;
 use core::sync::atomic::Ordering;
-use rustix::fs::Mode;
-use rustix::process::umask;
+use std::fs::Permissions;
 use std::io;
+use std::os::unix::fs::PermissionsExt as _;
 use tokio::net::{UnixListener, unix::UCred};
 use tracing::{error, warn};
 
@@ -28,12 +28,8 @@ pub async fn run(daemon: Daemon<impl DaemonExtra>) -> Result<(), io::Error> {
     let path = daemon.runtime_dir.join("control.sock");
     let _ = tokio::fs::remove_file(&path).await; // Ignore any errors
 
-    // Use mode 0o777 so containers can access it
-    let old_umask = umask(Mode::empty());
-
     let listener = UnixListener::bind(&path)?;
-
-    umask(old_umask);
+    tokio::fs::set_permissions(&path, Permissions::from_mode(0o777)).await?;
 
     let app = Router::new()
         .route("/mark_restart", get(restart))
