@@ -64,7 +64,7 @@ impl Database {
     }
 
     pub(crate) fn validate_hash<E: FromDatabaseInvalidHash>(str: &str) -> Result<(), E> {
-        if regex!("\\*[A-Z0-9]{40}").is_match(str) {
+        if regex!("^\\*[A-Z0-9]{40}$").is_match(str) {
             Ok(())
         } else {
             Err(E::from())
@@ -74,7 +74,7 @@ impl Database {
     pub(crate) fn validate_sql_string<E: FromDatabaseInvalidIdentifier>(
         str: &str,
     ) -> Result<(), E> {
-        if regex!("[a-zA-Z0-9_]+").is_match(str) && str.len() <= 32 {
+        if regex!("^[a-zA-Z0-9_]+$").is_match(str) && str.len() <= 32 {
             Ok(())
         } else {
             Err(E::from())
