@@ -6,7 +6,9 @@ use crate::config::{
 use async_trait::async_trait;
 use axum::http::HeaderValue;
 use core::net::{IpAddr, Ipv6Addr, SocketAddr};
-use daemon::config::{BackupBackendEntry, LimitConfig, MountPoint, StorageBackendEntry};
+use daemon::config::{
+    BackupBackendEntry, ContainerConfig, LimitConfig, MountPoint, StorageBackendEntry,
+};
 use daemon::internal::middleware;
 use daemon_common::DAEMON_KEY_PREFIX;
 use daemon_common::node::{
@@ -174,6 +176,7 @@ fn node_to_daemon_config(
             .collect(),
         network: NetworkConfig::default(),
         limit: LimitConfig::default(),
+        container: ContainerConfig::default(),
         metrics: None,
         mounts,
     }

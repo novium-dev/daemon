@@ -39,6 +39,8 @@ pub struct DaemonConfig {
     pub mounts: Vec<MountPoint>,
     #[serde(default)]
     pub limit: LimitConfig,
+    #[serde(default)]
+    pub container: ContainerConfig,
     /// Prometheus exporter, disabled if not set.
     #[serde(default)]
     pub metrics: Option<MetricsConfig>,
@@ -217,6 +219,19 @@ pub struct LimitConfig {
     pub cpu: Option<f32>,
     pub ram: Option<u32>,
     pub swap: Option<u32>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ContainerConfig {
+    /// Maximum number of processes per server container, `-1` for unlimited.
+    pub pids_limit: i64,
+}
+
+impl Default for ContainerConfig {
+    fn default() -> Self {
+        Self { pids_limit: 4096 }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

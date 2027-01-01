@@ -29,8 +29,9 @@ use zelus_keys::{
 use crate::{
     Daemon, WithUserKey,
     config::{
-        ArchiveCompression, BackupBackendEntry, BackupEntry, CompressionLevel, DaemonConfig,
-        LimitConfig, NetworkConfig, SSHConfig, SSHHostKey, StorageBackendEntry, StorageEntry,
+        ArchiveCompression, BackupBackendEntry, BackupEntry, CompressionLevel, ContainerConfig,
+        DaemonConfig, LimitConfig, NetworkConfig, SSHConfig, SSHHostKey, StorageBackendEntry,
+        StorageEntry,
     },
     fsuid_setup,
     storage::archive::ArchiveBackupBackend,
@@ -132,6 +133,7 @@ pub(crate) fn test<F: FnOnce(&'static Context) -> Fut, Fut: Future<Output = ()> 
             )]),
             database: format!("{}_test", env!("DATABASE_URL")),
             limit: LimitConfig::default(),
+            container: ContainerConfig::default(),
             metrics: None,
             listeners: HashSet::from([SocketAddr::new(
                 IpAddr::V6(Ipv6Addr::LOCALHOST),

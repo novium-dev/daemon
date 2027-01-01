@@ -24,13 +24,15 @@ use daemon_common::service::error_storage_quota_reached::FromStorageQuotaReached
 use daemon_common::service::files::task::StorageTask;
 use daemon_common::service::server::task::ServerTask;
 use ringbuffer::RingBuffer as _;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::{error, warn};
+
+const DEFAULT_CAP_DROP: [&str; 2] = ["NET_RAW", "MKNOD"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServerStartError {
@@ -323,7 +325,27 @@ impl FetchedServer {
                         ),
 
                         cap_add: Some(self.cap_add.iter().cloned().collect()),
-                        cap_drop: Some(self.cap_drop.iter().cloned().collect()),
+                        cap_drop: Some(
+                            self.cap_drop
+                                .iter()
+                                .cloned()
+                                .chain(
+                                    DEFAULT_CAP_DROP
+                                        .iter()
+                                        .filter(|cap| {
+                                            !self.cap_add.iter().any(|add| {
+                                                add.trim_start_matches("CAP_")
+                                                    .eq_ignore_ascii_case(cap)
+                                            })
+                                        })
+                                        .map(|cap| (*cap).to_owned()),
+                                )
+                                .collect::<HashSet<_>>()
+                                .into_iter()
+                                .collect(),
+                        ),
+                        security_opt: Some(vec!["no-new-privileges".to_owned()]),
+                        pids_limit: Some(daemon.config.container.pids_limit),
 
                         cpu_period: if let Some((_quota, period)) = cpu {
                             Some(
