@@ -13,7 +13,7 @@ use bollard::models::{
 };
 use bollard::query_parameters::{CreateContainerOptions, StartContainerOptions};
 use cap_async_std::ambient_authority;
-use cap_async_std::fs::{Dir, OpenOptions};
+use cap_async_std::fs::{Dir, OpenOptions, OpenOptionsExt as _};
 use core::fmt::{Debug, Display, Formatter};
 use core::future::Future;
 use core::pin::Pin;
@@ -27,7 +27,6 @@ use ringbuffer::RingBuffer as _;
 use std::collections::HashMap;
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -151,12 +150,16 @@ impl FetchedServer {
             let file = storage
                 .open_with(
                     file_path,
-                    OpenOptions::new().create(true).write(true).read(true),
+                    OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .read(true)
+                        .custom_flags(libc::O_NONBLOCK),
                 )
                 .await
+                .and_then(crate::files::into_regular_file)
                 .map_err(ServerStartError::IO)?;
-            let fd: OwnedFd = file.into();
-            let file = tokio::fs::File::from_std(std::fs::File::from(fd));
+            let file = tokio::fs::File::from_std(file);
             file_write.apply::<ServerStartError>(file).await?;
         }
 

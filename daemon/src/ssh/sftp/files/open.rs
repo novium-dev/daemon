@@ -21,6 +21,17 @@ pub async fn open(
     required: BackendAuthServerPermissions,
 ) -> Result<SftpHandle, StatusCode> {
     let (sftp_handle, handle, notify) = open_handle(session, path, options, required).await?;
+    if let FileHandle::RegularFile(file, _) = &handle {
+        let metadata = file
+            .metadata()
+            .await
+            .inspect_err(|err| error!("Failed to open regular file (metadata): {err:?}"))
+            .map_err(sftp_err)?;
+        if !metadata.is_file() {
+            debug!("Tried to open a non-regular file");
+            return Err(StatusCode::OpUnsupported);
+        }
+    }
     session
         .file_handles
         .insert(sftp_handle.clone(), (handle, notify));

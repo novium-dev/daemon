@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::files::storage_path;
+use crate::files::{into_regular_file, nonblocking_read, storage_path};
 use crate::storage::StorageIdentifier;
 use crate::storage::sync::{StorageLockData, storage_read_timeout};
 use crate::{Daemon, DaemonExtra};
@@ -13,7 +13,6 @@ use daemon_common::service::files::task::{FileOperationKind, StorageTask};
 use daemon_common::service::{DataStream, FileResponse};
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use tracing::{debug, error};
 
 /// Cancel safe
@@ -46,20 +45,21 @@ pub async fn download_file<
     )
     .await?;
     let (storage, path) = storage_path(id, &storage, path, &tokens).await?;
-    let fd: OwnedFd = storage
-        .open(&path)
+    let file = storage
+        .open_with(&path, &nonblocking_read())
         .await
+        .and_then(into_regular_file)
         .inspect_err(|err| match err.kind() {
-            ErrorKind::NotFound | ErrorKind::PermissionDenied | ErrorKind::IsADirectory => {
+            ErrorKind::NotFound
+            | ErrorKind::PermissionDenied
+            | ErrorKind::IsADirectory
+            | ErrorKind::InvalidInput => {
                 debug!("Failed to download file: {err:?}");
             }
             _ => error!("Failed to download file: {err:?}"),
-        })?
-        .into_std()
-        .into();
-    let metadata = storage
-        .metadata(&path)
-        .await
+        })?;
+    let metadata = file
+        .metadata()
         .inspect_err(|err| error!("Failed to download file (metadata): {err:?}"))?;
     let length = metadata.len();
     if let Some(limit) = limit
@@ -68,7 +68,7 @@ pub async fn download_file<
         return Err(<E as FromFileLimitReached>::from());
     }
 
-    let fd = tokio::fs::File::from_std(std::fs::File::from(fd));
+    let fd = tokio::fs::File::from_std(file);
     drop(lock);
     let mut attachment = Attachment::new(DataStream::by_read(fd, Some(ContentLength(length))));
     if let Some(filename) = path.file_name()

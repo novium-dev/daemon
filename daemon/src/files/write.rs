@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::files::storage_path;
+use crate::files::{into_regular_file, storage_path};
 use crate::storage::StorageIdentifier;
 use crate::storage::sync::{StorageLockData, storage_read_timeout};
 use crate::utils::storage_parent_ino;
 use crate::{Daemon, DaemonExtra, StorageNotification};
-use cap_async_std::fs::{Dir, MetadataExt as _, OpenOptions};
+use cap_async_std::fs::{Dir, MetadataExt as _, OpenOptions, OpenOptionsExt as _};
 use daemon_common::service::DataStream;
 use daemon_common::service::error_http_request_failed::FromHttpRequestFailed;
 use daemon_common::service::error_http_request_not_success::FromHttpRequestNotSuccess;
@@ -18,7 +18,6 @@ use daemon_common::service::files::task::{FileOperationKind, StorageTask};
 use daemon_common::service::server::ServerFileWrite;
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use tokio::io::{AsyncWriteExt as _, BufWriter};
 use tokio::sync::broadcast::Sender;
@@ -60,25 +59,28 @@ pub async fn write_file<
     let parent_ino = storage_parent_ino(&storage, &path).await;
 
     let mut reader = stream.reader();
-    let fd: OwnedFd = storage
+    let file = storage
         .open_with(
             &path,
-            OpenOptions::new().create(true).truncate(true).write(true),
+            OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK),
         )
         .await
+        .and_then(into_regular_file)
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound
             | ErrorKind::PermissionDenied
             | ErrorKind::IsADirectory
             | ErrorKind::QuotaExceeded => debug!("Failed to write file (open): {err:?}"),
             _ => error!("Failed to write file (open): {err:?}"),
-        })?
-        .into_std()
-        .into();
+        })?;
 
     let ino = storage.metadata(path).await.map(|meta| meta.ino());
 
-    let mut writer = BufWriter::new(tokio::fs::File::from_std(std::fs::File::from(fd)));
+    let mut writer = BufWriter::new(tokio::fs::File::from_std(file));
     tokio::io::copy(&mut reader, &mut writer)
         .await
         .inspect_err(|err| match err.kind() {
@@ -140,12 +142,17 @@ pub async fn write_file_by_template<
 
     let parent_ino = storage_parent_ino(&storage, &path).await;
 
-    let fd: OwnedFd = storage
+    let file = storage
         .open_with(
             &path,
-            OpenOptions::new().create(true).read(true).write(true),
+            OpenOptions::new()
+                .create(true)
+                .read(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK),
         )
         .await
+        .and_then(into_regular_file)
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound
             | ErrorKind::PermissionDenied
@@ -154,13 +161,11 @@ pub async fn write_file_by_template<
                 debug!("Failed to write file by template (open): {err:?}");
             }
             _ => error!("Failed to write file by template (open): {err:?}"),
-        })?
-        .into_std()
-        .into();
+        })?;
 
     let ino = storage.metadata(path).await.map(|meta| meta.ino());
 
-    let file = tokio::fs::File::from_std(std::fs::File::from(fd));
+    let file = tokio::fs::File::from_std(file);
     tokio::task::spawn(async move { template.apply::<E>(file).await })
         .await
         .map_err(<io::Error as From<JoinError>>::from)??;
@@ -249,25 +254,28 @@ async fn write_file_by_url0<
         .inspect_err(|err| warn!("Failed to write file by url {url} (status): {err:?}"))
         .map_err(|_err| <E as FromHttpRequestNotSuccess>::from())?;
 
-    let fd: OwnedFd = storage
+    let file = storage
         .open_with(
             &path,
-            OpenOptions::new().create(true).truncate(true).write(true),
+            OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK),
         )
         .await
+        .and_then(into_regular_file)
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound
             | ErrorKind::PermissionDenied
             | ErrorKind::IsADirectory
             | ErrorKind::QuotaExceeded => debug!("Failed to write file by url (open): {err:?}"),
             _ => error!("Failed to write file by url (open): {err:?}"),
-        })?
-        .into_std()
-        .into();
+        })?;
 
     let ino = storage.metadata(path).await.map(|meta| meta.ino());
 
-    let mut writer = BufWriter::new(tokio::fs::File::from_std(std::fs::File::from(fd)));
+    let mut writer = BufWriter::new(tokio::fs::File::from_std(file));
     while let Some(chunk) = response
         .chunk()
         .await

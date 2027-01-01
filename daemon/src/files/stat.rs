@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::files::{IntoFileEntry as _, storage_path};
+use crate::files::{IntoFileEntry as _, is_archive_blocking, nonblocking_read, storage_path};
 use crate::storage::StorageIdentifier;
-use crate::storage::archive::format::ArchiveFormat;
 use crate::storage::sync::{StorageLockData, storage_read_timeout};
 use crate::{Daemon, DaemonExtra};
 use daemon_common::service::error_storage_failure::FromStorageFailure;
@@ -12,7 +11,6 @@ use daemon_common::service::files::error_file_not_found::FromFileNotFound;
 use daemon_common::service::files::task::{FileOperationKind, StorageTask};
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use tracing::{debug, error};
 
 /// Cancel safe
@@ -72,24 +70,18 @@ pub async fn stat_file<
                 .to_string_lossy()
                 .to_string(),
         );
-    } else {
+    }
+    if metadata.is_file() {
         let file = storage
-            .open(&path)
+            .open_with(&path, &nonblocking_read())
             .await
             .inspect_err(|err| error!("Failed to stat file (open): {err:?}"))?;
-        archive = tokio::task::spawn_blocking(move || {
-            let fd: OwnedFd = file.into_std().into();
-            let file = std::fs::File::from(fd);
-            if let Ok(Some(_)) = ArchiveFormat::detect_blocking(file) {
-                Ok::<_, io::Error>(true)
-            } else {
-                Ok(false)
-            }
-        })
-        .await
-        .inspect_err(|err| error!("Failed to stat file (detect): {err:?}"))
-        .map_err(io::Error::from)?
-        .inspect_err(|err| error!("Failed to stat file (detect): {err:?}"))?;
+        archive =
+            tokio::task::spawn_blocking(move || Ok::<_, io::Error>(is_archive_blocking(file)))
+                .await
+                .inspect_err(|err| error!("Failed to stat file (detect): {err:?}"))
+                .map_err(io::Error::from)?
+                .inspect_err(|err| error!("Failed to stat file (detect): {err:?}"))?;
     }
 
     drop(lock);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-use crate::files::{storage_path, storage_path_base, storage_path_fd_unix};
+use crate::files::{
+    into_regular_file, nonblocking_read, storage_path, storage_path_base, storage_path_fd_unix,
+};
 use crate::storage::StorageIdentifier;
 use crate::storage::archive::compression::ArchiveCompression;
 use crate::storage::archive::format::ArchiveFormat;
@@ -7,7 +9,7 @@ use crate::storage::archive::{ArchiveSandboxedUnpackExt as _, TarSandboxedAppend
 use crate::storage::sync::{StorageLockData, storage_read_timeout};
 use crate::utils::storage_parent_ino;
 use crate::{Daemon, DaemonExtra, StorageNotification};
-use cap_async_std::fs::{Dir, MetadataExt as _, OpenOptions};
+use cap_async_std::fs::{Dir, MetadataExt as _, OpenOptions, OpenOptionsExt as _};
 use daemon_common::service::error_compression_unsupported::FromCompressionUnsupported;
 use daemon_common::service::error_storage_failure::FromStorageFailure;
 use daemon_common::service::error_storage_mutex_locked::FromStorageMutexLocked;
@@ -17,7 +19,6 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tar::{Archive, Builder};
@@ -65,9 +66,10 @@ pub async fn unpack_archive<
 
     let parent_ino = storage_parent_ino(&dest_storage, &dest_path).await;
 
-    let file = src_storage
-        .open(src_path)
+    let mut file = src_storage
+        .open_with(src_path, &nonblocking_read())
         .await
+        .and_then(into_regular_file)
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound
             | ErrorKind::PermissionDenied
@@ -76,8 +78,6 @@ pub async fn unpack_archive<
             _ => error!("Failed to unpack archive: {err:?}"),
         })?;
 
-    let fd: OwnedFd = file.into_std().into();
-    let mut file = std::fs::File::from(fd);
     match tokio::task::spawn_blocking(move || {
         Ok::<_, io::Error>((ArchiveFormat::detect_blocking(&mut file)?, file))
     })
@@ -252,9 +252,14 @@ async fn create_archive0<E: From<io::Error>>(
     let file = storage
         .open_with(
             &path,
-            OpenOptions::new().create(true).truncate(true).write(true),
+            OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .custom_flags(libc::O_NONBLOCK),
         )
         .await
+        .and_then(into_regular_file)
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound
             | ErrorKind::PermissionDenied
@@ -265,8 +270,6 @@ async fn create_archive0<E: From<io::Error>>(
 
     let ino = storage.metadata(path).await.map(|meta| meta.ino());
 
-    let fd: OwnedFd = file.into_std().into();
-    let file = std::fs::File::from(fd);
     let mut archive = Builder::new(
         compression
             .create_encoder(file)

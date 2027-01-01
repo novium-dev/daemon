@@ -79,6 +79,7 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
 
         let mut options = OpenOptions::new();
         let mut options = options
+            .custom_flags(libc::O_NONBLOCK)
             .read(pflags.intersects(OpenFlags::READ))
             .write(pflags.intersects(OpenFlags::WRITE))
             .append(pflags.intersects(OpenFlags::APPEND))
@@ -176,7 +177,9 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
         let (_, mut handle, _) = super::files::open_handle(
             self,
             path,
-            OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW),
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK),
             BackendAuthServerPermissions::empty(),
         )
         .await?;
