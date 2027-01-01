@@ -232,7 +232,9 @@ impl SSHHostKey {
     pub async fn as_russh_key(&self) -> Result<PrivateKey, anyhow::Error> {
         use pkcs8::LineEnding;
         use russh::keys::ssh_encoding::{DecodePem as _, EncodePem as _};
+        use std::fs::Permissions;
         use std::io::ErrorKind;
+        use std::os::unix::fs::PermissionsExt as _;
         use tokio::fs::{File, OpenOptions};
         use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
@@ -240,6 +242,11 @@ impl SSHHostKey {
         Ok(match self {
             Self::Ed25519 { path } => match File::open(path).await {
                 Ok(mut file) => {
+                    if let Err(err) = file.set_permissions(Permissions::from_mode(0o600)).await {
+                        tracing::warn!(
+                            "Failed to restrict permissions of SSH host key {path}: {err:?}"
+                        );
+                    }
                     file.read_to_end(&mut buffer).await?;
                     PrivateKey::decode_pem(&buffer)?
                 }
@@ -249,6 +256,7 @@ impl SSHHostKey {
                         .create(true)
                         .write(true)
                         .truncate(true)
+                        .mode(0o600)
                         .open(path)
                         .await?;
                     let priv_key: PrivateKey = keypair.into();
@@ -262,6 +270,11 @@ impl SSHHostKey {
             },
             Self::Rsa { path } => match File::open(path).await {
                 Ok(mut file) => {
+                    if let Err(err) = file.set_permissions(Permissions::from_mode(0o600)).await {
+                        tracing::warn!(
+                            "Failed to restrict permissions of SSH host key {path}: {err:?}"
+                        );
+                    }
                     file.read_to_end(&mut buffer).await?;
                     PrivateKey::decode_pem(&buffer)?
                 }
@@ -271,6 +284,7 @@ impl SSHHostKey {
                         .create(true)
                         .write(true)
                         .truncate(true)
+                        .mode(0o600)
                         .open(path)
                         .await?;
                     let priv_key: PrivateKey = keypair.into();

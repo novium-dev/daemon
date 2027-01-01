@@ -8,12 +8,14 @@ use crate::config::DaemonConfig;
 use clap::*;
 use daemon::*;
 use daemon_common::key::{DaemonKey, DaemonRootKey};
+use std::fs::Permissions;
 use std::io::ErrorKind;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::fs::{self, File};
 use tokio::io::AsyncReadExt as _;
-use tracing::info;
+use tracing::{info, warn};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 use url::Url;
@@ -238,6 +240,12 @@ async fn run(database_url: Url, runtime_dir: PathBuf) {
         let mut key_file = File::open("daemon.pem")
             .await
             .expect("Unable to open daemon key (daemon.pem)");
+        if let Err(err) = key_file
+            .set_permissions(Permissions::from_mode(0o600))
+            .await
+        {
+            warn!("Failed to restrict permissions of daemon key (daemon.pem): {err:?}");
+        }
         key_file
             .read_to_end(&mut key)
             .await
