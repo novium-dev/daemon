@@ -17,6 +17,7 @@ use zelus::{define_query_variable, paste};
 
 define_query_variable!(verify "The signature to ensure the request is authorized");
 define_query_variable!(timestamp "The timestamp the request was authorized. This is needed for verification");
+define_query_variable!(actor "The backend's id of the user the request is made for. Actions are only reported to the backend when set");
 
 define_error!(auth {
     signature_invalid ("The provided signature is not valid" UNAUTHORIZED),
@@ -44,6 +45,47 @@ macro_rules! signature_impl {
 
             pub fn [< verify_ $id >]<E: FromAuthSignatureInvalid + FromAuthSignatureExpired>(&self, key: Option<&VerifyingKey>, timestamp: i64, node_identifier: &uuid::Uuid, server_id: u32, $( $arg )*) -> Result<(), E> {
                 self.verify(key, timestamp, node_identifier, server_id, $name, $extra)
+            }
+
+        }
+
+    };
+}
+
+macro_rules! tracked_signature_impl {
+    (
+        $id:ident,
+        $name:literal,
+        ($($arg:tt)*),
+        $extra:stmt
+    ) => {
+        tracked_signature_impl!(@impl #[must_use], $id, $name, ($($arg)*), $extra);
+    };
+    (
+        many $id:ident,
+        $name:literal,
+        ($($arg:tt)*),
+        $extra:stmt
+    ) => {
+        tracked_signature_impl!(@impl #[expect(clippy::too_many_arguments, reason = "the actor is signed with the arguments")], $id, $name, ($($arg)*), $extra);
+    };
+    (
+        @impl #[$verify_attr:meta],
+        $id:ident,
+        $name:literal,
+        ($($arg:tt)*),
+        $extra:stmt
+    ) => {
+
+        paste! {
+
+            pub fn [< new_ $id >](key: &SigningKey, timestamp: i64, node_identifier: &uuid::Uuid, server_id: u32, actor: Option<i32>, $( $arg )*) -> Self {
+                Self::new(key, timestamp, node_identifier, server_id, &Self::tracked_name($name, actor), $extra)
+            }
+
+            #[$verify_attr]
+            pub fn [< verify_ $id >]<E: FromAuthSignatureInvalid + FromAuthSignatureExpired>(&self, key: Option<&VerifyingKey>, timestamp: i64, node_identifier: &uuid::Uuid, server_id: u32, actor: Option<i32>, $( $arg )*) -> Result<(), E> {
+                self.verify(key, timestamp, node_identifier, server_id, &Self::tracked_name($name, actor), $extra)
             }
 
         }
@@ -113,13 +155,17 @@ impl UserSignature {
         Ok(())
     }
 
-    signature_impl!(server_backup_download, "backup", (backup_storage: impl Into<String>, backup_id: i64), Some(format!("-{}-{}", backup_storage.into(), backup_id)));
-    signature_impl!(server_realtime_download, "backup_rt", (compression: impl Into<String>), Some(format!("-{}", compression.into())));
-    signature_impl!(terminal, "terminal", (write: bool), Some(format!("-{write}")));
+    fn tracked_name(name: &str, actor: Option<i32>) -> String {
+        actor.map_or_else(|| name.to_owned(), |actor| format!("{name}@{actor}"))
+    }
+
+    tracked_signature_impl!(many server_backup_download, "backup", (backup_storage: impl Into<String>, backup_id: i64), Some(format!("-{}-{}", backup_storage.into(), backup_id)));
+    tracked_signature_impl!(server_realtime_download, "backup_rt", (compression: impl Into<String>), Some(format!("-{}", compression.into())));
+    tracked_signature_impl!(terminal, "terminal", (write: bool), Some(format!("-{write}")));
     signature_impl!(stats, "stats", (), None);
-    signature_impl!(exec, "exec", (command: &[String]), Some(format!("-{}", command.join(";"))));
-    signature_impl!(server_file_download, "server_file_download", (path: impl Into<String>), Some(format!("-{}", path.into())));
-    signature_impl!(server_file_upload, "server_file_upload", (path: impl Into<String>), Some(format!("-{}", path.into())));
+    tracked_signature_impl!(exec, "exec", (command: &[String]), Some(format!("-{}", command.join(";"))));
+    tracked_signature_impl!(server_file_download, "server_file_download", (path: impl Into<String>), Some(format!("-{}", path.into())));
+    tracked_signature_impl!(server_file_upload, "server_file_upload", (path: impl Into<String>), Some(format!("-{}", path.into())));
     signature_impl!(server_watch_files, "server_watch_files", (), None);
 }
 

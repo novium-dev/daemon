@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "service")]
+pub mod activity;
 pub mod files;
 #[cfg(feature = "service")]
 pub mod integrity;

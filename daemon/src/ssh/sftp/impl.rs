@@ -2,6 +2,7 @@
 use crate::ssh::sftp::DaemonSftpSession;
 use crate::ssh::sftp::files::{SandboxedPath, close};
 use cap_async_std::fs::{OpenOptions, OpenOptionsExt as _};
+use daemon_common::activity;
 use daemon_common::node::BackendAuthServerPermissions;
 use russh_sftp::protocol::*;
 use std::collections::HashMap;
@@ -78,7 +79,15 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             options = options.mode(mode);
         }
 
-        let handle = super::files::open(self, filename, options).await?;
+        let writes = pflags.intersects(
+            OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE,
+        );
+        let handle = super::files::open(self, filename.clone(), options).await?;
+        if writes {
+            self.record(&filename, activity::SFTP_WRITE, |event, file| {
+                event.with("file", file)
+            });
+        }
         debug!("Handle: {:?}", handle.as_bytes());
         Ok(Handle { id, handle })
     }
@@ -180,10 +189,13 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
         debug!("Mkdir {} {}", id, path);
         let SandboxedPath {
             storage,
-            path,
+            path: sandboxed,
             notify,
-        } = self.sandboxed_path(path, BackendAuthServerPermissions::FILES_WRITE)?;
-        super::files::mkdir(storage, path, attrs.permissions, notify).await?;
+        } = self.sandboxed_path(path.clone(), BackendAuthServerPermissions::FILES_WRITE)?;
+        super::files::mkdir(storage, sandboxed, attrs.permissions, notify).await?;
+        self.record(&path, activity::SFTP_CREATE_DIRECTORY, |event, file| {
+            event.with("directory", file)
+        });
         Self::success(id)
     }
 
@@ -223,12 +235,12 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             storage: from_storage,
             path: from_path,
             notify: from_notify,
-        } = self.sandboxed_path(oldpath, BackendAuthServerPermissions::FILES_WRITE)?;
+        } = self.sandboxed_path(oldpath.clone(), BackendAuthServerPermissions::FILES_WRITE)?;
         let SandboxedPath {
             storage: to_storage,
             path: to_path,
             notify: to_notify,
-        } = self.sandboxed_path(newpath, BackendAuthServerPermissions::FILES_WRITE)?;
+        } = self.sandboxed_path(newpath.clone(), BackendAuthServerPermissions::FILES_WRITE)?;
         super::files::rename(
             from_storage,
             from_path,
@@ -238,6 +250,10 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             to_notify,
         )
         .await?;
+        let to = self.relative_path(&newpath).unwrap_or(newpath);
+        self.record(&oldpath, activity::SFTP_RENAME, |event, from| {
+            event.with("from", from).with("to", to)
+        });
         Self::success(id)
     }
 
@@ -247,8 +263,11 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             storage,
             path,
             notify,
-        } = self.sandboxed_path(filename, BackendAuthServerPermissions::FILES_WRITE)?;
+        } = self.sandboxed_path(filename.clone(), BackendAuthServerPermissions::FILES_WRITE)?;
         super::files::remove(storage, path, notify).await?;
+        self.record(&filename, activity::SFTP_DELETE, |event, file| {
+            event.with("file", file)
+        });
         Self::success(id)
     }
 
@@ -256,10 +275,13 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
         debug!("rmdir {} {}", id, path);
         let SandboxedPath {
             storage,
-            path,
+            path: sandboxed,
             notify,
-        } = self.sandboxed_path(path, BackendAuthServerPermissions::FILES_WRITE)?;
-        super::files::rmdir(storage, path, notify).await?;
+        } = self.sandboxed_path(path.clone(), BackendAuthServerPermissions::FILES_WRITE)?;
+        super::files::rmdir(storage, sandboxed, notify).await?;
+        self.record(&path, activity::SFTP_DELETE, |event, file| {
+            event.with("directory", file)
+        });
         Self::success(id)
     }
 
@@ -274,8 +296,11 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             storage,
             path,
             notify,
-        } = self.sandboxed_path(linkpath, BackendAuthServerPermissions::FILES_WRITE)?;
-        super::files::symlink(storage, path, targetpath, notify).await?;
+        } = self.sandboxed_path(linkpath.clone(), BackendAuthServerPermissions::FILES_WRITE)?;
+        super::files::symlink(storage, path, targetpath.clone(), notify).await?;
+        self.record(&linkpath, activity::SFTP_SYMLINK, |event, file| {
+            event.with("link", file).with("target", targetpath)
+        });
         Self::success(id)
     }
 

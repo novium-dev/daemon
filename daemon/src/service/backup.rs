@@ -2,6 +2,7 @@
 use crate::storage::StorageIdentifier;
 use crate::{Daemon, DaemonExtra, storage};
 use async_trait::async_trait;
+use daemon_common::activity::{self, ActivityEvent};
 use daemon_common::service::FileResponse;
 use daemon_common::service::backup::BackupService;
 use daemon_common::service::backup::backup_service_error::{
@@ -57,6 +58,7 @@ impl<T: DaemonExtra> BackupService for Daemon<T> {
         server_id: u32,
         backup_storage: String,
         backup_id: i64,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<FileResponse, ServerDownloadBackupUserError> {
@@ -65,11 +67,20 @@ impl<T: DaemonExtra> BackupService for Daemon<T> {
             timestamp,
             &self.key.id,
             server_id,
+            actor,
             &backup_storage,
             backup_id,
         )?;
         let storage = StorageIdentifier::Primary(server_id);
-        storage::backup::backup_to_stream(self, storage, backup_id, &backup_storage).await
+        let response: Result<_, ServerDownloadBackupUserError> =
+            storage::backup::backup_to_stream(self, storage, backup_id, &backup_storage).await;
+        let response = response?;
+        self.record_activity(actor, |actor| {
+            ActivityEvent::new(server_id, actor, activity::BACKUP_DOWNLOAD, None)
+                .with("storage", backup_storage)
+                .with("backup", backup_id.to_string())
+        });
+        Ok(response)
     }
 
     async fn server_download_realtime(
@@ -84,6 +95,7 @@ impl<T: DaemonExtra> BackupService for Daemon<T> {
     async fn server_download_realtime_user(
         &self,
         server_id: u32,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
         compression: String,
@@ -93,10 +105,18 @@ impl<T: DaemonExtra> BackupService for Daemon<T> {
             timestamp,
             &self.key.id,
             server_id,
+            actor,
             &compression,
         )?;
         let storage = StorageIdentifier::Primary(server_id);
-        storage::backup::stream_realtime(self, storage, compression).await
+        let response: Result<_, ServerDownloadRealtimeUserError> =
+            storage::backup::stream_realtime(self, storage, compression.clone()).await;
+        let response = response?;
+        self.record_activity(actor, |actor| {
+            ActivityEvent::new(server_id, actor, activity::REALTIME_DOWNLOAD, None)
+                .with("compression", compression)
+        });
+        Ok(response)
     }
 
     async fn server_update_backup(

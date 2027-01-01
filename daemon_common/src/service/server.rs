@@ -1,4 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+#![expect(
+    clippy::too_many_arguments,
+    reason = "the signed user routes take the actor besides their arguments"
+)]
 use super::*;
 use crate::service::error_storage_patch_failed::FromStoragePatchFailed;
 use crate::service::files::task::StorageTask;
@@ -137,7 +141,7 @@ pub trait ServerService {
     ) -> Result<WebsocketResponse, _>;
 
     /// A websocket for interaction with the terminal (called by the user)
-    #[route(!"/user/server/{server_id}/terminal", method = WS, query = [ timestamp, verify, cols, rows, write ], no_auth)]
+    #[route(!"/user/server/{server_id}/terminal", method = WS, query = [ timestamp, verify, cols, rows, write, actor ], no_auth)]
     #[error(auth::{signature_invalid, signature_expired}, server::not_found, sql::failure <- [sql:*])]
     async fn server_terminal_user(
         &self,
@@ -145,6 +149,7 @@ pub trait ServerService {
         cols: Option<u16>,
         rows: Option<u16>,
         write: bool,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<WebsocketResponse, _>;
@@ -176,7 +181,7 @@ pub trait ServerService {
     ) -> Result<WebsocketResponse, _>;
 
     /// A websocket for server execution (called by the user)
-    #[route(!"/user/server/{server_id}/exec", method = WS, query = [ timestamp, verify, cols, rows, command ], no_auth)]
+    #[route(!"/user/server/{server_id}/exec", method = WS, query = [ timestamp, verify, cols, rows, command, actor ], no_auth)]
     #[error(auth::{signature_invalid, signature_expired}, server::not_found, sql::failure <- [sql:*])]
     async fn exec_server_interactive_user(
         &self,
@@ -184,6 +189,7 @@ pub trait ServerService {
         cols: Option<u16>,
         rows: Option<u16>,
         command: JsonVec<String>,
+        actor: Option<i32>,
         timestamp: i64,
         verify: UserSignature,
     ) -> Result<WebsocketResponse, _>;
@@ -196,6 +202,7 @@ pub trait ServerServiceUserKeyExtension {
         cols: Option<u16>,
         rows: Option<u16>,
         write: bool,
+        actor: Option<i32>,
     ) -> Url;
 
     fn server_stats_user_url_signed(&self, server_id: u32) -> Url;
@@ -206,6 +213,7 @@ pub trait ServerServiceUserKeyExtension {
         cols: Option<u16>,
         rows: Option<u16>,
         command: JsonVec<String>,
+        actor: Option<i32>,
     ) -> Url;
 }
 
@@ -216,11 +224,18 @@ impl<T: ServerServiceURL + UserKeyProvider> ServerServiceUserKeyExtension for T 
         cols: Option<u16>,
         rows: Option<u16>,
         write: bool,
+        actor: Option<i32>,
     ) -> Url {
         let timestamp = Utc::now().timestamp_millis();
-        let signature =
-            UserSignature::new_terminal(self.key(), timestamp, self.node_id(), server_id, write);
-        self.server_terminal_user_url(server_id, cols, rows, write, timestamp, signature)
+        let signature = UserSignature::new_terminal(
+            self.key(),
+            timestamp,
+            self.node_id(),
+            server_id,
+            actor,
+            write,
+        );
+        self.server_terminal_user_url(server_id, cols, rows, write, actor, timestamp, signature)
     }
 
     fn server_stats_user_url_signed(&self, server_id: u32) -> Url {
@@ -235,11 +250,20 @@ impl<T: ServerServiceURL + UserKeyProvider> ServerServiceUserKeyExtension for T 
         cols: Option<u16>,
         rows: Option<u16>,
         command: JsonVec<String>,
+        actor: Option<i32>,
     ) -> Url {
         let timestamp = Utc::now().timestamp_millis();
-        let signature =
-            UserSignature::new_exec(self.key(), timestamp, self.node_id(), server_id, &command);
-        self.exec_server_interactive_user_url(server_id, cols, rows, command, timestamp, signature)
+        let signature = UserSignature::new_exec(
+            self.key(),
+            timestamp,
+            self.node_id(),
+            server_id,
+            actor,
+            &command,
+        );
+        self.exec_server_interactive_user_url(
+            server_id, cols, rows, command, actor, timestamp, signature,
+        )
     }
 }
 

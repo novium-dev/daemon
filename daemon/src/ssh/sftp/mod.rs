@@ -6,6 +6,7 @@ pub mod r#impl;
 use crate::StorageNotification;
 use crate::sync::task::TaskOwnedRwLockReadGuard;
 use cap_async_std::fs::*;
+use daemon_common::activity::ActivityEvent;
 use daemon_common::node::BackendAuthServerPermissions;
 use daemon_common::service::files::task::StorageTask;
 use indexmap::IndexMap;
@@ -25,13 +26,48 @@ type DaemonAccess = (
     Option<Sender<StorageNotification>>,
 );
 
+pub struct SftpActivity {
+    pub record: Box<dyn Fn(ActivityEvent) + Send + Sync>,
+    pub ip: Option<String>,
+    /// The server id and actor of every server directory whose changes are reported
+    pub servers: HashMap<Vec<String>, (u32, i32)>,
+}
+
 pub struct DaemonSftpSession {
     pub version: Option<u32>,
     pub file_handles: HashMap<SftpHandle, (FileHandle, Option<Sender<StorageNotification>>)>,
     pub access: HashMap<Vec<String>, DaemonAccess>,
+    pub activity: SftpActivity,
 }
 
 impl DaemonSftpSession {
+    fn record(
+        &self,
+        path: &str,
+        event: &str,
+        build: impl FnOnce(ActivityEvent, String) -> ActivityEvent,
+    ) {
+        let Ok(resolved) = self.resolve_path(path.to_owned()) else {
+            return;
+        };
+        let Some(&(server_id, actor)) = self.activity.servers.get(&resolved.temp_prefix) else {
+            return;
+        };
+        let file = format!("/{}", resolved.temp_suffix.join("/"));
+        (self.activity.record)(build(
+            ActivityEvent::new(server_id, actor, event, self.activity.ip.clone()),
+            file,
+        ));
+    }
+
+    fn relative_path(&self, path: &str) -> Option<String> {
+        let resolved = self.resolve_path(path.to_owned()).ok()?;
+        self.activity
+            .servers
+            .contains_key(&resolved.temp_prefix)
+            .then(|| format!("/{}", resolved.temp_suffix.join("/")))
+    }
+
     fn handle(
         &mut self,
         handle: &SftpHandle,

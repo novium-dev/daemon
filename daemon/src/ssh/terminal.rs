@@ -30,7 +30,7 @@ impl<T: DaemonExtra> DaemonSSHHandler<T> {
         session: &mut Session,
         server: Option<DaemonBackendAuthServer>,
     ) -> Result<(), russh::Error> {
-        let (internal_server_id, write) = match server {
+        let (internal_server_id, write, actor) = match server {
             None => {
                 debug!("Terminal access denied. Server not found");
                 return session.channel_failure(channel_id);
@@ -48,6 +48,7 @@ impl<T: DaemonExtra> DaemonSSHHandler<T> {
                     server
                         .permissions
                         .contains(BackendAuthServerPermissions::TERMINAL_WRITE),
+                    server.actor,
                 )
             }
         };
@@ -108,6 +109,7 @@ impl<T: DaemonExtra> DaemonSSHHandler<T> {
                         rows,
                         origin: TerminalSessionOrigin::Ssh,
                         write,
+                        on_command: self.command_recorder(internal_server_id, actor),
                     },
                     Arc::clone(&self.daemon.docker),
                     Arc::clone(&server_data),
