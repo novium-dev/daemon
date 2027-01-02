@@ -212,6 +212,7 @@ pub(crate) fn create_dummy_server(
             ram: Some(2048),
             disk: None,
             swap: Some(4096),
+            pids: Some(4096),
         },
         ServerBuildPayload {
             backup_exclude: HashSet::new(),

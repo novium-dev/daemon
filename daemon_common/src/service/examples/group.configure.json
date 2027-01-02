@@ -1,5 +1,6 @@
 {
 	"cpu": 1.0,
 	"ram": 16384,
-	"swap": null
+	"swap": null,
+	"pids": null
 }

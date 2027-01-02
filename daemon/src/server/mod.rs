@@ -31,6 +31,7 @@ pub struct FetchedServer {
     pub cpu: Option<f32>,
     pub ram: Option<u32>,
     pub swap: Option<u32>,
+    pub pids: Option<u32>,
     pub disk: Option<u64>,
 
     pub cap_add: HashSet<String>,
@@ -251,6 +252,7 @@ impl Server {
             cpu: self.cpu,
             ram: self.ram,
             swap: self.swap,
+            pids: self.pids,
             disk: self.disk,
 
             uid: self.uid,
@@ -288,6 +290,7 @@ pub struct Server {
     pub cpu: Option<f32>,  // in Threads
     pub ram: Option<u32>,  // in MiB
     pub swap: Option<u32>, // in MiB
+    pub pids: Option<u32>,
     pub disk: Option<u64>, // in MiB
 
     pub storage: String,

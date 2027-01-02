@@ -53,6 +53,7 @@ macro_rules! signature_impl {
 
 impl UserSignature {
     const THRESHOLD: i64 = 60_000;
+    const MAX_CLOCK_SKEW: i64 = 30_000;
 
     fn new(
         key: &SigningKey,
@@ -109,6 +110,9 @@ impl UserSignature {
         let unix = Utc::now().timestamp_millis();
         if timestamp.saturating_add(Self::THRESHOLD) <= unix {
             return Err(<E as FromAuthSignatureExpired>::from());
+        }
+        if timestamp > unix.saturating_add(Self::MAX_CLOCK_SKEW) {
+            return Err(<E as FromAuthSignatureInvalid>::from());
         }
         Ok(())
     }

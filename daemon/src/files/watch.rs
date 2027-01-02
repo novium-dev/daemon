@@ -1,5 +1,4 @@
-use crate::files::{IntoFileEntry as _, storage_path_root};
-use crate::storage::archive::format::ArchiveFormat;
+use crate::files::{IntoFileEntry as _, is_archive_blocking, nonblocking_read, storage_path_root};
 use crate::storage::sync::{StorageLockData, StorageTokens, storage_read_timeout};
 use crate::storage::{STORAGE_TOKEN_MAGIC, StorageIdentifier};
 use crate::utils::path_relative;
@@ -24,7 +23,7 @@ use futures_util::SinkExt as _;
 use indexmap::IndexMap;
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::{AsRawFd as _, OwnedFd};
+use std::os::fd::AsRawFd as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::broadcast::Receiver;
@@ -508,16 +507,11 @@ async fn resolve_list(current_fd: &Dir) -> Result<IndexMap<u64, FileEntry>, io::
                     .to_string_lossy()
                     .to_string(),
             );
-        } else {
+        }
+        if metadata.is_file() {
             archive = tokio::task::spawn_blocking(move || {
-                let file = entry.open()?;
-                let fd: OwnedFd = file.into_std().into();
-                let file = std::fs::File::from(fd);
-                if let Ok(Some(_)) = ArchiveFormat::detect_blocking(file) {
-                    Ok::<_, io::Error>(true)
-                } else {
-                    Ok(false)
-                }
+                let file = entry.open_with(&nonblocking_read())?;
+                Ok::<_, io::Error>(is_archive_blocking(file))
             })
             .await
             .inspect_err(|err| error!("Failed to list files (watch, detect): {err:?}"))

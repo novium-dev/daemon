@@ -17,6 +17,8 @@ use daemon_common::service::setup::SetupService;
 use daemon_common::service::setup::setup_service_error::ConfigError;
 use reqwest::Client;
 use std::collections::HashSet;
+use std::io::Write as _;
+use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::PathBuf;
 use tracing::{info, warn};
 use url::Url;
@@ -92,9 +94,20 @@ pub(crate) async fn setup(
     .expect("failed to write config.toml");
     std::fs::write("daemon_root.pem", offer.root.dump(None, None))
         .expect("failed to write daemon_root.pem");
-    std::fs::write("daemon.pem", key.dump()).expect("failed to write daemon.pem");
+    write_private("daemon.pem", key.dump()).expect("failed to write daemon.pem");
 
     info!("Done");
+}
+
+fn write_private(path: &str, contents: impl AsRef<[u8]>) -> Result<(), std::io::Error> {
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    file.write_all(contents.as_ref())
 }
 
 fn node_to_daemon_config(

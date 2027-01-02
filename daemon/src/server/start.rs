@@ -13,7 +13,7 @@ use bollard::models::{
 };
 use bollard::query_parameters::{CreateContainerOptions, StartContainerOptions};
 use cap_async_std::ambient_authority;
-use cap_async_std::fs::{Dir, OpenOptions};
+use cap_async_std::fs::{Dir, OpenOptions, OpenOptionsExt as _};
 use core::fmt::{Debug, Display, Formatter};
 use core::future::Future;
 use core::pin::Pin;
@@ -24,14 +24,15 @@ use daemon_common::service::error_storage_quota_reached::FromStorageQuotaReached
 use daemon_common::service::files::task::StorageTask;
 use daemon_common::service::server::task::ServerTask;
 use ringbuffer::RingBuffer as _;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::io::ErrorKind;
-use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tracing::{error, warn};
+
+const DEFAULT_CAP_DROP: [&str; 2] = ["NET_RAW", "MKNOD"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServerStartError {
@@ -151,12 +152,16 @@ impl FetchedServer {
             let file = storage
                 .open_with(
                     file_path,
-                    OpenOptions::new().create(true).write(true).read(true),
+                    OpenOptions::new()
+                        .create(true)
+                        .write(true)
+                        .read(true)
+                        .custom_flags(libc::O_NONBLOCK),
                 )
                 .await
+                .and_then(crate::files::into_regular_file)
                 .map_err(ServerStartError::IO)?;
-            let fd: OwnedFd = file.into();
-            let file = tokio::fs::File::from_std(std::fs::File::from(fd));
+            let file = tokio::fs::File::from_std(file);
             file_write.apply::<ServerStartError>(file).await?;
         }
 
@@ -320,7 +325,27 @@ impl FetchedServer {
                         ),
 
                         cap_add: Some(self.cap_add.iter().cloned().collect()),
-                        cap_drop: Some(self.cap_drop.iter().cloned().collect()),
+                        cap_drop: Some(
+                            self.cap_drop
+                                .iter()
+                                .cloned()
+                                .chain(
+                                    DEFAULT_CAP_DROP
+                                        .iter()
+                                        .filter(|cap| {
+                                            !self.cap_add.iter().any(|add| {
+                                                add.trim_start_matches("CAP_")
+                                                    .eq_ignore_ascii_case(cap)
+                                            })
+                                        })
+                                        .map(|cap| (*cap).to_owned()),
+                                )
+                                .collect::<HashSet<_>>()
+                                .into_iter()
+                                .collect(),
+                        ),
+                        security_opt: Some(vec!["no-new-privileges".to_owned()]),
+                        pids_limit: self.pids.map(i64::from),
 
                         cpu_period: if let Some((_quota, period)) = cpu {
                             Some(

@@ -174,14 +174,14 @@ pub fn grant_proxy(
 
 pub fn create_database(name: impl Into<String>) -> PreparedQuery {
     PreparedQuery(query!(
-        "SET @STATEMENT = CONCAT('CREATE DATABASE ', ?)",
+        "SET @STATEMENT = CONCAT('CREATE DATABASE `', ?, '`')",
         name.into()
     ))
 }
 
 pub fn drop_database(name: impl Into<String>) -> PreparedQuery {
     PreparedQuery(query!(
-        "SET @STATEMENT = CONCAT('DROP DATABASE ', ?)",
+        "SET @STATEMENT = CONCAT('DROP DATABASE `', ?, '`')",
         name.into()
     ))
 }

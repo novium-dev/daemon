@@ -248,6 +248,8 @@ pub struct ServerResourcePayload {
     pub cpu: Option<f32>,
     pub ram: Option<u32>,
     pub swap: Option<u32>,
+    #[serde(default)]
+    pub pids: Option<u32>,
     pub disk: Option<u64>,
 }
 

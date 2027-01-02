@@ -3,6 +3,7 @@
     "cpu": null,
     "ram": 2048,
     "swap": 0,
+    "pids": 4096,
     "disk": null
   },
   "auto_start": true

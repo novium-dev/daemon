@@ -2,7 +2,9 @@
 use crate::StorageNotification;
 use crate::ssh::sftp::sftp_err;
 use crate::utils::storage_parent_ino;
-use cap_async_std::fs::{Dir, MetadataExt as _, Permissions, PermissionsExt as _};
+use cap_async_std::fs::{
+    Dir, MetadataExt as _, OpenOptions, OpenOptionsExt as _, Permissions, PermissionsExt as _,
+};
 use russh_sftp::protocol::StatusCode;
 use std::io::ErrorKind;
 use std::path::PathBuf;
@@ -18,7 +20,10 @@ pub async fn setstat(
     notify: Option<Sender<StorageNotification>>,
 ) -> Result<(), StatusCode> {
     let file = storage
-        .open(&path)
+        .open_with(
+            &path,
+            OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK),
+        )
         .await
         .inspect_err(|err| match err.kind() {
             ErrorKind::NotFound | ErrorKind::PermissionDenied => {

@@ -65,8 +65,21 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
     ) -> Result<Handle, Self::Error> {
         debug!("Open {id} {filename} {}", pflags.bits());
 
+        let required = if pflags.intersects(
+            OpenFlags::WRITE
+                | OpenFlags::APPEND
+                | OpenFlags::CREATE
+                | OpenFlags::TRUNCATE
+                | OpenFlags::EXCLUDE,
+        ) {
+            BackendAuthServerPermissions::FILES_WRITE
+        } else {
+            BackendAuthServerPermissions::empty()
+        };
+
         let mut options = OpenOptions::new();
         let mut options = options
+            .custom_flags(libc::O_NONBLOCK)
             .read(pflags.intersects(OpenFlags::READ))
             .write(pflags.intersects(OpenFlags::WRITE))
             .append(pflags.intersects(OpenFlags::APPEND))
@@ -78,7 +91,7 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             options = options.mode(mode);
         }
 
-        let handle = super::files::open(self, filename, options).await?;
+        let handle = super::files::open(self, filename, options, required).await?;
         debug!("Handle: {:?}", handle.as_bytes());
         Ok(Handle { id, handle })
     }
@@ -96,6 +109,7 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
             self,
             path,
             OpenOptions::new().custom_flags(libc::O_DIRECTORY),
+            BackendAuthServerPermissions::empty(),
         )
         .await?;
         debug!("Handle: {:?}", handle.as_bytes());
@@ -163,7 +177,10 @@ impl russh_sftp::server::Handler for DaemonSftpSession {
         let (_, mut handle, _) = super::files::open_handle(
             self,
             path,
-            OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW),
+            OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK),
+            BackendAuthServerPermissions::empty(),
         )
         .await?;
         super::files::fstat(&mut handle)

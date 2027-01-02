@@ -15,6 +15,8 @@ use rustix::{
     io::Errno,
 };
 use std::io;
+use std::io::ErrorKind;
+use std::path::{Component, PathBuf};
 use tracing::warn;
 
 /// Cancel safe
@@ -52,10 +54,29 @@ pub async fn chown_file<
     let parent_ino = storage_parent_ino(&storage, &path).await;
     let ino = storage.symlink_metadata(&path).await.map(|meta| meta.ino());
 
+    let (parent, name) = match path.components().next_back() {
+        Some(Component::Normal(name)) => (
+            match path.parent() {
+                Some(parent) => storage.open_dir(parent).await?,
+                None => storage,
+            },
+            PathBuf::from(name),
+        ),
+        _ if path
+            .components()
+            .all(|component| matches!(component, Component::CurDir)) =>
+        {
+            (storage, PathBuf::from("."))
+        }
+        _ => {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "invalid chown path").into());
+        }
+    };
+
     tokio::task::spawn_blocking(move || {
         chownat(
-            storage.into_std_file(),
-            path,
+            parent.into_std_file(),
+            name,
             uid.map(Uid::from_raw),
             gid.map(Gid::from_raw),
             AtFlags::SYMLINK_NOFOLLOW,

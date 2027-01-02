@@ -26,6 +26,7 @@ pub trait GroupService {
         cpu: Option<f32>,
         ram: Option<u32>,
         swap: Option<u32>,
+        pids: Option<u32>,
     ) -> Result<(), _>;
 
     /// Delete a group.
