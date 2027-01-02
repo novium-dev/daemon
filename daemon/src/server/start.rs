@@ -345,7 +345,7 @@ impl FetchedServer {
                                 .collect(),
                         ),
                         security_opt: Some(vec!["no-new-privileges".to_owned()]),
-                        pids_limit: Some(daemon.config.container.pids_limit),
+                        pids_limit: self.pids.map(i64::from),
 
                         cpu_period: if let Some((_quota, period)) = cpu {
                             Some(

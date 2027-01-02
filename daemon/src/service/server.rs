@@ -628,10 +628,11 @@ async fn modify0<T: FromServerImageDifferent + FromServerImageMissingTag + From<
 ) -> Result<(), T> {
     if let Some(resource) = &resource {
         query!(
-            "UPDATE `servers` SET `cpu` = ?, `ram` = ?, `swap` = ?, `disk` = ? WHERE `id` = ?",
+            "UPDATE `servers` SET `cpu` = ?, `ram` = ?, `swap` = ?, `pids` = ?, `disk` = ? WHERE `id` = ?",
             resource.cpu,
             resource.ram,
             resource.swap,
+            resource.pids,
             resource.disk,
             server_id
         )

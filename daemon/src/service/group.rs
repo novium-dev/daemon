@@ -16,12 +16,13 @@ impl<T: DaemonExtra> GroupService for Daemon<T> {
         cpu: Option<f32>,
         ram: Option<u32>,
         swap: Option<u32>,
+        pids: Option<u32>,
     ) -> Result<(), ConfigureGroupError> {
         if cfg!(not(target_os = "linux")) {
             return Ok(());
         }
 
-        query!("INSERT INTO `groups` (`name`, `cpu`, `ram`, `swap`) VALUES (?, ?, ?, ?) ON DUPLICATE KEY UPDATE `cpu` = ?, `ram` = ?, `swap` = ?", group_name, cpu, ram, swap, cpu, ram, swap)
+        query!("INSERT INTO `groups` (`name`, `cpu`, `ram`, `swap`, `pids`) VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE `cpu` = ?, `ram` = ?, `swap` = ?, `pids` = ?", group_name, cpu, ram, swap, pids, cpu, ram, swap, pids)
         .execute(&*self.conn)
         .await
         .inspect_err(|err| error!("Failed to configure group: {err:?}"))?;

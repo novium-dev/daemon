@@ -4,6 +4,7 @@
     "cpu": 2.5,
     "ram": 2048,
     "swap": null,
+    "pids": 4096,
     "disk": null
   },
   "build": {

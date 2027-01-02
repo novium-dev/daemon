@@ -32,7 +32,8 @@ impl<T: DaemonExtra> Daemon<T> {
            				`name` NOT IN (SELECT `group` FROM `servers` WHERE `group` IS NOT NULL)
                			AND `cpu` IS NULL
                   		AND `ram` IS NULL
-                    	AND `swap` IS NULL"#
+                    	AND `swap` IS NULL
+                    	AND `pids` IS NULL"#
         )
         .execute(&mut *conn)
         .await
@@ -54,6 +55,7 @@ impl<T: DaemonExtra> Daemon<T> {
                         cpu: row.cpu,
                         ram: row.ram,
                         swap: row.swap,
+                        pids: row.pids,
                     },
                 )
             })
@@ -95,6 +97,7 @@ impl<T: DaemonExtra> Daemon<T> {
 
         let memory_max = limit.ram.map_or(u64::MAX, from_mib).max(1);
         let swap_max = limit.swap.map_or(u64::MAX, from_mib);
+        let tasks_max = limit.pids.map_or(u64::MAX, u64::from);
 
         unit.set_properties(
             true,
@@ -103,6 +106,7 @@ impl<T: DaemonExtra> Daemon<T> {
                 ("CPUQuotaPerSecUSec".to_owned(), cpu_quota.into()),
                 ("MemoryMax".to_owned(), memory_max.into()),
                 ("MemorySwapMax".to_owned(), swap_max.into()),
+                ("TasksMax".to_owned(), tasks_max.into()),
             ],
         )
         .await
