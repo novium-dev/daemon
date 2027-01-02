@@ -108,6 +108,11 @@ mod tests {
         for url in [
             "http://127.0.0.1/",
             "http://0x7f.1/",
+            "http://0.0.0.0/",
+            "http://0/",
+            "http://0.1.2.3/",
+            "http://[::]/",
+            "http://[::ffff:0.0.0.0]/",
             "http://10.0.0.1/",
             "http://169.254.169.254/latest/meta-data",
             "http://100.64.0.1/",
